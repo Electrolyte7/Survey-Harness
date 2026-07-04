@@ -1,8 +1,55 @@
 # Survey Harness
 
-Agentic harness for academic survey workflows. The current codebase keeps the
-original plan-stage pipeline and adds an Intern-S2 backend adapter, a small
-tool-calling agent loop, and MinerU/Sciverse skill adapters.
+An **evidence-grounded survey harness**: given a topic, it discovers papers,
+builds an evidence bank with hard provenance, writes a survey where *every
+factual sentence is bound to a citation*, verifies each claim, and renders a
+self-contained interactive HTML report. The differentiator is anti-hallucination
+— not "an LLM that writes a survey", but a pipeline where each claim traces to a
+verbatim evidence snippet and unsupported/overclaimed sentences are caught and
+shown.
+
+Data comes from Sciverse (discovery + evidence chunks with provenance) and the
+Intern-S2 LLM; it runs fully offline on a bundled fixture when no keys are set.
+
+## Quick start (no keys needed)
+
+```bash
+pip install -r requirements.txt
+python run_pipeline.py --topic "World Models" --stage all --offline --inject-false-claim
+open outputs/report.html   # or xdg-open on Linux
+```
+
+`--offline` uses bundled fixture papers + a deterministic MockLLM.
+`--inject-false-claim` plants a deliberately unsupported sentence so you can see
+the citation verifier catch it in the report's Verification panel.
+
+## Evidence-grounded survey pipeline
+
+Seven stages; each reads the previous stage's JSON from `outputs/` and writes its
+own, so any stage runs standalone (`--stage <name>`) or chained (`--stage all`):
+
+| Stage | Output | What it does |
+| --- | --- | --- |
+| `plan` | `plan.json` | Search queries + outline + writing constraints |
+| `discover` | `discovery.json` | Deterministic Sciverse `search_papers` → `PaperRef[]` (dedup, rank) |
+| `cards` | `evidence.jsonl` + `cards.json` | Deterministic evidence bank (verbatim snippets + provenance), then grounded `PaperCard`s |
+| `taxonomy` | `taxonomy.json` | Multi-label taxonomy + timeline over the cards |
+| `write` | `draft.json` | Per-section, sentence-level claims each carrying `citations` (no citation, no factual claim) |
+| `verify` | `verified.json` | Per-claim verdict: supported / partially / unsupported / overclaim / uncited |
+| `render` | `report.html` + `report.md` | Self-contained report: timeline, taxonomy, paper cards, body with clickable citations → evidence drawer, verification panel |
+
+### Anti-hallucination mechanisms
+
+1. **Evidence bank** — every row is a verbatim snippet with provenance (`paper_id`, `doc_id`, `chunk_id`, `section`, `page`/`offset`, `score`), persisted to `evidence.jsonl`.
+2. **Grounded generation** — every LLM stage sees only retrieved evidence and is told to write "insufficient evidence" rather than invent.
+3. **Claim–citation binding** — the writer emits sentence-level claims, each with `citations` into the bank.
+4. **Referential integrity** (deterministic) — a factual sentence must cite, and every cited id must resolve to real evidence, else it is flagged.
+5. **Numeric guard** (deterministic) — any number/superlative in a sentence must trace to the cited evidence, else it is an overclaim.
+6. **Citation verifier** (LLM, with a lexical fallback) — classifies each claim against its cited evidence.
+
+Discovery and evidence retrieval are **deterministic** (the LLM never decides
+which papers are "important"), which is what gives citations reproducible
+provenance.
 
 ## Setup
 
@@ -101,19 +148,19 @@ python -m pytest tests -q
 Expected current result:
 
 ```text
-14 passed
+67 passed
 ```
 
-Live smoke checks verified during development:
-
-- Intern-S2 minimal chat
-- Intern-S2 + `AgentLoop` dummy tool call
-- Intern-S2 + Sciverse `sciverse_semantic_search`
-- Intern-S2 + MinerU `mineru_parse_url`
+Tests use dependency injection (fake LLM / fake HTTP session) and never hit the
+network. The live Sciverse/Intern-S2 path is exercised via `FakeSession` tests
+that assert the exact endpoints, payloads, and response→schema mapping.
 
 ## Outputs
 
-- `outputs/plan.json`
+The full pipeline writes to `outputs/`:
+
+- `plan.json`, `discovery.json`, `evidence.jsonl`, `cards.json`, `taxonomy.json`, `draft.json`, `verified.json`
+- `report.html` (self-contained, open in a browser) and `report.md`
 - `logs/run.log`
 
-`outputs/` and `logs/` are runtime artifacts and should not be committed for new changes.
+`outputs/` and `logs/` are runtime artifacts and should not be committed.

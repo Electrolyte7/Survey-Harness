@@ -2,29 +2,71 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
-from src.harness.pipeline import HarnessPipeline
+STAGES = ["plan", "discover", "cards", "taxonomy", "write", "verify", "render", "all"]
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run the survey harness pipeline.")
-    parser.add_argument("--topic", default="World Models", help="Academic topic to plan for.")
-    parser.add_argument("--stage", default="plan", help="Pipeline stage to run.")
-    parser.add_argument("--mock", action="store_true", help="Use MockLLM instead of Intern-S2 API.")
+    parser = argparse.ArgumentParser(description="Run the evidence-grounded survey harness.")
+    parser.add_argument("--topic", default="World Models", help="Academic topic to survey.")
+    parser.add_argument("--stage", default="all", choices=STAGES, help="Pipeline stage to run.")
+    parser.add_argument("--mock", action="store_true", help="Force MockLLM instead of Intern-S2.")
+    parser.add_argument(
+        "--offline",
+        action="store_true",
+        help="Fully offline: bundled fixture papers + MockLLM (no API keys needed).",
+    )
+    parser.add_argument(
+        "--inject-false-claim",
+        action="store_true",
+        help="Plant a deliberately unsupported claim to demo the citation verifier.",
+    )
+    parser.add_argument("--lang", default=None, help="Survey prose language for the live LLM (e.g. en, zh).")
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    if args.stage != "plan":
-        print(f"Stage '{args.stage}' is not supported yet. Only 'plan' is available.")
+    if args.lang:
+        os.environ["SURVEY_LANG"] = args.lang
+
+    # Import after env is set so load_settings() picks up SURVEY_LANG.
+    from src.harness.pipeline import HarnessPipeline
+
+    pipeline = HarnessPipeline(force_mock=args.mock, offline=args.offline)
+    topic = args.topic
+
+    if args.stage == "all":
+        paths = pipeline.run_all(topic, inject_false_claim=args.inject_false_claim)
+        print(json.dumps(paths, indent=2, ensure_ascii=False))
+        print(f"\nOpen the report:  {paths['html']}")
         return 0
 
-    pipeline = HarnessPipeline(force_mock=args.mock)
-    plan = pipeline.run_plan(topic=args.topic)
-    print(json.dumps(plan.model_dump(), indent=2, ensure_ascii=False))
+    if args.stage == "plan":
+        _dump(pipeline.run_plan(topic))
+    elif args.stage == "discover":
+        _dump(pipeline.run_discover(topic))
+    elif args.stage == "cards":
+        cards, evidences = pipeline.run_cards(topic)
+        print(f"Wrote {len(cards.cards)} cards and {len(evidences)} evidence rows.")
+        _dump(cards)
+    elif args.stage == "taxonomy":
+        _dump(pipeline.run_taxonomy(topic))
+    elif args.stage == "write":
+        _dump(pipeline.run_write(topic, inject_false_claim=args.inject_false_claim))
+    elif args.stage == "verify":
+        verified = pipeline.run_verify(topic)
+        print(json.dumps(verified.summary, indent=2, ensure_ascii=False))
+    elif args.stage == "render":
+        paths = pipeline.run_render(topic)
+        print(json.dumps(paths, indent=2, ensure_ascii=False))
     return 0
+
+
+def _dump(model) -> None:
+    print(json.dumps(model.model_dump(), indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -50,3 +50,54 @@ def test_load_settings_uses_explicit_dotenv_path(monkeypatch) -> None:
     config.load_settings()
 
     assert seen["dotenv_path"] == Path(".env")
+
+
+def _no_dotenv(monkeypatch) -> None:
+    monkeypatch.setattr(config, "load_dotenv", lambda dotenv_path=None: True)
+    monkeypatch.delenv("INTERN_S2_API_KEY", raising=False)
+    monkeypatch.delenv("INTERN_API_KEY", raising=False)
+    monkeypatch.delenv("INTERN_S2_API_KEYS", raising=False)
+    monkeypatch.delenv("INTERN_S2_MAX_CONCURRENCY", raising=False)
+
+
+def test_load_settings_parses_and_dedupes_multiple_intern_keys(monkeypatch) -> None:
+    _no_dotenv(monkeypatch)
+    monkeypatch.setenv("INTERN_S2_API_KEY", "key-one")
+    monkeypatch.setenv("INTERN_S2_API_KEYS", "key-two, key-three,\nkey-one")  # dup + whitespace
+
+    settings = config.load_settings()
+
+    assert settings.intern_api_keys == ["key-one", "key-two", "key-three"]
+    assert settings.intern_api_key == "key-one"  # first key stays primary (back-compat)
+    assert settings.intern_max_concurrency == 1  # sequential by default (round-robins keys)
+
+
+def test_load_settings_single_key_stays_sequential_by_default(monkeypatch) -> None:
+    _no_dotenv(monkeypatch)
+    monkeypatch.setenv("INTERN_S2_API_KEY", "only-key")
+
+    settings = config.load_settings()
+
+    assert settings.intern_api_keys == ["only-key"]
+    assert settings.intern_max_concurrency == 1
+
+
+def test_load_settings_max_concurrency_override(monkeypatch) -> None:
+    _no_dotenv(monkeypatch)
+    monkeypatch.setenv("INTERN_S2_API_KEY", "key-one")
+    monkeypatch.setenv("INTERN_S2_API_KEYS", "key-two")
+    monkeypatch.setenv("INTERN_S2_MAX_CONCURRENCY", "7")
+
+    settings = config.load_settings()
+
+    assert settings.intern_max_concurrency == 7
+
+
+def test_load_settings_no_keys_yields_empty_list(monkeypatch) -> None:
+    _no_dotenv(monkeypatch)
+
+    settings = config.load_settings()
+
+    assert settings.intern_api_keys == []
+    assert settings.intern_api_key is None
+    assert settings.intern_max_concurrency == 1
