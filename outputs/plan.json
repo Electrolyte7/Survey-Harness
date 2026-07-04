@@ -1,0 +1,22 @@
+{
+  "topic": "World Models",
+  "normalized_topic": "World Models",
+  "search_queries": [
+    "World Models survey",
+    "World Models methods",
+    "World Models benchmarks",
+    "World Models future directions"
+  ],
+  "outline": [
+    "Introduction",
+    "Background and Problem Definition",
+    "Representative Methods",
+    "Evaluation and Benchmarks",
+    "Challenges and Future Directions"
+  ],
+  "writing_constraints": [
+    "Do not invent citations.",
+    "Every factual claim must be supported by evidence in later stages.",
+    "Keep terminology consistent across sections."
+  ]
+}
