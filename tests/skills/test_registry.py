@@ -16,3 +16,8 @@ def test_default_skill_manager_includes_mineru_and_sciverse_tools() -> None:
     assert "arxiv_download_pdf" in names
     assert "survey_plan_queries" in names
     assert "survey_compact_evidence" in names
+    assert "survey_build_evidence_registry" in names
+    assert "survey_extract_evidence" in names
+    assert "survey_screen_records" in names
+    assert "survey_synthesize_gaps" in names
+    assert "survey_build_literature_matrix" in names
