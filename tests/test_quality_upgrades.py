@@ -189,6 +189,45 @@ def test_sciverse_author_pollution_is_dropped_and_doi_url_is_generated() -> None
     assert papers.papers[0].url == "https://doi.org/10.1000/generated-url"
 
 
+def test_sciverse_author_duplicates_and_initials_are_deduped() -> None:
+    result = {
+        "ok": True,
+        "hits": [
+            {
+                "title": "World Models for Cognitive Agents",
+                "authors": [
+                    "changyuan zhao",
+                    "ruichen zhang",
+                    "jiacheng wang",
+                    "gaosheng zhao",
+                    "dusit niyato",
+                    "geng sun",
+                    "shiwen mao",
+                    "dong in kim",
+                    "changyuan zhao",
+                    "d. niyato",
+                    "g. zhao",
+                ],
+                "text": "Evidence.",
+            }
+        ],
+    }
+    reader = ReaderAgent(force_mock=False, sciverse_client=FakeSciverseClient(result))
+
+    papers, _ = reader.read(_plan())
+
+    assert papers.papers[0].authors == [
+        "changyuan zhao",
+        "ruichen zhang",
+        "jiacheng wang",
+        "gaosheng zhao",
+        "dusit niyato",
+        "geng sun",
+        "shiwen mao",
+        "dong in kim",
+    ]
+
+
 def test_extract_json_with_markers_variants() -> None:
     assert extract_json_with_markers('BEGIN_JSON\n{"topic": "T"}\nEND_JSON') == {"topic": "T"}
     assert extract_json_with_markers('Here:\n```json\n{"topic": "T"}\n```') == {"topic": "T"}

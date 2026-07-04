@@ -40,6 +40,35 @@ def test_valid_citation_renders_span_with_escaped_metadata() -> None:
     assert "10.1000/&lt;demo&gt;" in rendered
 
 
+def test_reference_section_citations_do_not_render_tooltips() -> None:
+    rendered = render_survey_html(
+        "## Introduction\nClaim supported by [P1].\n\n"
+        "## References\n- [P1] Alice A. Paper Title. 2024.",
+        _papers_payload(),
+    )
+
+    intro_html, references_html = rendered.split("<summary>References</summary>")
+    assert 'class="citation"' in intro_html
+    assert 'class="citation"' not in references_html
+    assert "citation-tooltip" not in references_html
+
+
+def test_tooltip_authors_are_deduped() -> None:
+    payload = _papers_payload()
+    payload["papers"][0]["authors"] = [
+        "changyuan zhao",
+        "changyuan zhao",
+        "dusit niyato",
+        "d. niyato",
+    ]
+
+    rendered = render_survey_html("## Introduction\nClaim [P1].", payload)
+
+    assert rendered.count("changyuan zhao") == 1
+    assert rendered.count("dusit niyato") == 1
+    assert "d. niyato" not in rendered
+
+
 def test_missing_citation_does_not_create_fake_tooltip() -> None:
     rendered = render_survey_html("## Introduction\nUnknown citation [P999].", _papers_payload())
 

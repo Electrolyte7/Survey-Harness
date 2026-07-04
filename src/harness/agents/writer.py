@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from ..schemas import EvidenceLedger, Paper, PaperCollection, SynthesisOutput, SurveyDraft
+from ..utils.authors import dedupe_authors
 
 EVIDENCE_RE = re.compile(r"<!--\s*evidence:\s*([^>]+?)\s*-->", re.IGNORECASE)
 CITATION_LABEL_RE = re.compile(r"\[P(\d+)\]")
@@ -180,7 +181,7 @@ def _format_reference(idx: int, paper: Paper) -> str:
     year = paper.year if paper.year is not None else "n.d."
     source = f"; source: {paper.source}"
     venue = f"; {paper.venue}" if paper.venue else ""
-    authors = ", ".join(paper.authors) if paper.authors else "Unknown authors"
+    authors = ", ".join(dedupe_authors(paper.authors)) if paper.authors else "Unknown authors"
     return f"- [P{idx}] {authors}. {paper.title}. {year}{venue}{source}."
 
 

@@ -6,6 +6,8 @@ from typing import Any
 
 import markdown as markdown_lib
 
+from src.harness.utils.authors import dedupe_authors
+
 EVIDENCE_COMMENT_RE = re.compile(r"<!--\s*evidence:\s*(.*?)\s*-->", re.IGNORECASE | re.DOTALL)
 HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 DANGEROUS_BLOCK_RE = re.compile(
@@ -129,6 +131,22 @@ def _evidence_badges(evidence_ids: list[str]) -> str:
 
 
 def _link_citations(rendered: str, lookup: dict[str, dict[str, Any]]) -> str:
+    matches = list(H2_RE.finditer(rendered))
+    if matches:
+        parts = [_link_citations_in_chunk(rendered[: matches[0].start()], lookup)]
+        for index, match in enumerate(matches):
+            next_start = matches[index + 1].start() if index + 1 < len(matches) else len(rendered)
+            title_text = html_lib.unescape(TAG_RE.sub("", match.group("title"))).strip().casefold()
+            body = rendered[match.end() : next_start]
+            if title_text == "references":
+                parts.append(rendered[match.start() : next_start])
+            else:
+                parts.append(match.group(0) + _link_citations_in_chunk(body, lookup))
+        return "".join(parts)
+    return _link_citations_in_chunk(rendered, lookup)
+
+
+def _link_citations_in_chunk(rendered: str, lookup: dict[str, dict[str, Any]]) -> str:
     def replacement(match: re.Match[str]) -> str:
         label = f"P{match.group(1)}"
         paper = lookup.get(label)
@@ -205,7 +223,7 @@ def _wrap_h2_sections(rendered: str, *, open_all_sections: bool) -> str:
 
 def _authors_text(authors: Any) -> str:
     if isinstance(authors, list):
-        return ", ".join(_string_value(author) for author in authors if _string_value(author))
+        return ", ".join(dedupe_authors([_string_value(author) for author in authors if _string_value(author)]))
     return _string_value(authors)
 
 

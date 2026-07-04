@@ -6,6 +6,7 @@ from typing import Any
 
 from ..schemas import EvidenceChunk, EvidenceLedger, Paper, PaperCollection, PlanOutput
 from ..skills.adapters.sciverse import SciverseClient
+from ..utils.authors import dedupe_authors
 
 AUTHOR_FIELDS = {"authors", "author", "creator", "creators"}
 YEAR_FIELDS = {"year", "publication_year", "published_year", "date", "published_at", "publication_date"}
@@ -210,14 +211,14 @@ def _as_string_list(value: Any) -> list[str]:
                 names.extend(_as_string_list(name))
             else:
                 names.extend(_as_string_list(item) if isinstance(item, str) else [_decode_author_value(item)])
-        return list(dict.fromkeys(name for name in names if name))
+        return dedupe_authors(names)
     if isinstance(value, str) and value.strip():
         decoded = _decode_author_string(value)
         if decoded:
-            return decoded
+            return dedupe_authors(decoded)
         if _looks_like_numeric_pollution(value):
             return []
-        return [part.strip() for part in re.split(r";|,\s+(?=[A-Z])", value) if part.strip()]
+        return dedupe_authors([part.strip() for part in re.split(r";|,\s+(?=[A-Z])", value) if part.strip()])
     return []
 
 
@@ -291,7 +292,7 @@ def _paper_from_hit(hit: dict[str, Any], paper_id: str) -> Paper:
     return Paper(
         paper_id=paper_id,
         title=title,
-        authors=authors,
+        authors=dedupe_authors(authors),
         year=year,
         venue=venue,
         abstract=abstract,
@@ -490,7 +491,7 @@ def _decode_author_string(value: str) -> list[str]:
         name = _decode_author_value(ints)
         if name and _is_reasonable_author(name):
             decoded.append(name)
-    return list(dict.fromkeys(decoded))
+    return dedupe_authors(decoded)
 
 
 def _looks_like_numeric_pollution(value: str) -> bool:
