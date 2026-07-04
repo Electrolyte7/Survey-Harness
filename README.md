@@ -28,6 +28,7 @@ Edit `.env` and fill in:
 - `INTERN_S2_API_KEY` or the backward-compatible `INTERN_API_KEY`
 - `MINERU_API_KEY` for MinerU precise API. The default lightweight Agent API can run without a token.
 - `SCIVERSE_API_TOKEN`
+- `OPENAI_IMAGE_API_KEY` for the OpenAI-compatible image provider
 
 Do not commit `.env`. It is ignored by `.gitignore`.
 
@@ -81,6 +82,7 @@ Current skill adapters:
 
 - MinerU: `mineru_parse_url`, `mineru_parse_file`, `mineru_get_result`
 - Sciverse: `sciverse_list_catalog`, `sciverse_search_papers`, `sciverse_semantic_search`, `sciverse_read_content`, `sciverse_get_resource`
+- Research images: `generate_research_figure`
 
 Build the default tool manager with:
 
@@ -89,6 +91,37 @@ from src.harness.skills.registry import build_default_skill_manager
 
 manager = build_default_skill_manager()
 ```
+
+## Research Figure Generation
+
+`generate_research_figure` uses an OpenAI-compatible Responses API endpoint
+with the `image_generation` tool and `gpt-image-2` as the image model.
+
+Default configuration:
+
+```dotenv
+OPENAI_IMAGE_API_BASE_URL=https://agiapi.cloud
+OPENAI_IMAGE_RESPONSE_MODEL=gpt-5.5
+OPENAI_IMAGE_MODEL=gpt-image-2
+IMAGE_ARTIFACT_DIR=.harness/artifacts/images
+```
+
+The tool accepts:
+
+- `prompt`: required scientific figure description
+- `figure_type`: optional survey figure pattern, such as `taxonomy`, `prisma_flow`, `timeline`, `framework`, `pipeline`, `comparison_matrix`, `landscape_map`, or `evidence_gap_map`
+- `survey_topic`: optional literature review topic
+- `paper_context`: optional section or argument context from the survey
+- `key_findings`: optional findings, claims, trends, or gaps to visualize
+- `taxonomy_nodes`: optional categories, stages, methods, or dimensions to arrange
+- `caption`: optional intended figure caption
+- `constraints`: optional scientific accuracy or layout constraints
+- `filename`: optional output filename
+- `size`: `1024x1024`, `1024x1536`, or `1536x1024`
+- `style`: optional visual style such as `Nature-style schematic`
+- `labels`: optional exact labels to include
+
+Outputs are saved as local image artifacts and returned as `artifact_path`.
 
 ## Verification
 
