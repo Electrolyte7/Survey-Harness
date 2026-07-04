@@ -1,5 +1,9 @@
+fastapi
+jinja2
+markdown
 python-dotenv
 pydantic
 requests
 sciverse
 tenacity
+uvicorn

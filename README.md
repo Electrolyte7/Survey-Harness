@@ -85,6 +85,36 @@ python run_pipeline.py --topic "World Models" --stage polish --mock
 python run_pipeline.py --topic "World Models" --stage all --mock
 ```
 
+## Run Web UI
+
+Install the base dependencies:
+
+```bash
+pip install -r requirements.txt
+```
+
+Start the web app:
+
+```bash
+uvicorn web_app:app --reload
+```
+
+Open:
+
+```text
+http://127.0.0.1:8000
+```
+
+For a deterministic demo, keep mock mode enabled in the UI.
+
+Backend PDF generation is optional. The Web UI starts without WeasyPrint, and
+the PDF button falls back to browser print/save-as-PDF when the backend PDF
+endpoint is unavailable. To enable backend PDF downloads:
+
+```bash
+pip install -r requirements-pdf.txt
+```
+
 ## Run Plan Pipeline With Optional Live Backend
 
 ```bash

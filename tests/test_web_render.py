@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+from src.harness.web.render import build_paper_lookup, render_survey_html
+
+
+def _papers_payload() -> dict[str, object]:
+    return {
+        "topic": "World Models",
+        "papers": [
+            {
+                "paper_id": "paper_001",
+                "title": "Paper <Title> & Safety",
+                "authors": ["Alice <A>", "Bob & Co"],
+                "year": 2024,
+                "venue": "Demo <Conf>",
+                "source": "mock & live",
+                "url": "https://example.com/paper?q=<x>&ref=1",
+                "doi": "10.1000/<demo>",
+            }
+        ],
+    }
+
+
+def test_build_paper_lookup_maps_p1_to_first_paper() -> None:
+    lookup = build_paper_lookup(_papers_payload())
+
+    assert lookup["P1"]["title"] == "Paper <Title> & Safety"
+    assert lookup["P1"]["authors"] == ["Alice <A>", "Bob & Co"]
+    assert lookup["P1"]["year"] == 2024
+
+
+def test_valid_citation_renders_span_with_escaped_metadata() -> None:
+    rendered = render_survey_html("## Introduction\nClaim supported by [P1].", _papers_payload())
+
+    assert 'class="citation"' in rendered
+    assert "Paper &lt;Title&gt; &amp; Safety" in rendered
+    assert "Alice &lt;A&gt;, Bob &amp; Co" in rendered
+    assert "Demo &lt;Conf&gt;" in rendered
+    assert "https://example.com/paper?q=&lt;x&gt;&amp;ref=1" in rendered
+    assert "10.1000/&lt;demo&gt;" in rendered
+
+
+def test_missing_citation_does_not_create_fake_tooltip() -> None:
+    rendered = render_survey_html("## Introduction\nUnknown citation [P999].", _papers_payload())
+
+    assert "[P999]" in rendered
+    assert 'class="citation"' not in rendered
+    assert "citation-tooltip" not in rendered
+
+
+def test_evidence_marker_is_not_rendered_as_raw_comment() -> None:
+    rendered = render_survey_html(
+        "## Introduction\nTraceable claim. <!-- evidence: evidence_001, <bad> -->",
+        _papers_payload(),
+    )
+
+    assert "<!-- evidence:" not in rendered
+    assert "evidence-badge" in rendered
+    assert "evidence_001" in rendered
+    assert "&lt;bad&gt;" in rendered
+
+
+def test_basic_markdown_renders_to_html() -> None:
+    rendered = render_survey_html("# Title\n\n## Abstract\nThis is **bold**.", _papers_payload())
+
+    assert "<h1" in rendered
+    assert "<strong>bold</strong>" in rendered
+    assert "<p>This is" in rendered
+
+
+def test_h2_sections_are_wrapped_in_details() -> None:
+    rendered = render_survey_html(
+        "## Introduction\nOpen section.\n\n## Background\nCollapsed section.",
+        _papers_payload(),
+    )
+
+    assert '<details class="survey-section" open>' in rendered
+    assert "<summary>Introduction</summary>" in rendered
+    assert '<details class="survey-section">' in rendered
+    assert "<summary>Background</summary>" in rendered
+
+
+def test_dangerous_html_tags_are_stripped() -> None:
+    rendered = render_survey_html(
+        "## Introduction\nSafe text.<script>alert(1)</script>"
+        "<style>body{display:none}</style><iframe src='x'></iframe>"
+        "<object data='x'></object><embed src='x'>",
+        _papers_payload(),
+    )
+    lowered = rendered.lower()
+
+    assert "<script" not in lowered
+    assert "alert(1)" not in rendered
+    assert "<style" not in lowered
+    assert "<iframe" not in lowered
+    assert "<object" not in lowered
+    assert "<embed" not in lowered

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Survey Harness</title>
+    <link rel="stylesheet" href="/static/app.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="app-header">
+        <div>
+          <p class="eyebrow">Agentic Academic Survey Generator</p>
+          <h1>Survey Harness</h1>
+        </div>
+        <div class="header-status" id="jobStatus">Idle</div>
+      </header>
+
+      <section class="control-panel" aria-label="Survey generation controls">
+        <form id="jobForm" class="topic-form">
+          <label for="topicInput">Academic topic</label>
+          <div class="topic-row">
+            <textarea
+              id="topicInput"
+              name="topic"
+              maxlength="200"
+              rows="2"
+              required
+            >World Models</textarea>
+            <button id="generateButton" type="submit">Generate</button>
+          </div>
+          <div class="form-footer">
+            <label class="toggle">
+              <input id="mockInput" type="checkbox" checked>
+              <span>Mock mode</span>
+            </label>
+            <span class="char-count" id="charCount">12 / 200</span>
+          </div>
+        </form>
+        <div class="error-box" id="errorBox" role="alert" hidden></div>
+      </section>
+
+      <section class="status-panel" aria-label="Pipeline progress">
+        <div class="panel-heading">
+          <h2>Pipeline</h2>
+          <span id="currentStage">Waiting</span>
+        </div>
+        <div class="timeline" id="timeline"></div>
+      </section>
+
+      <section class="result-panel" aria-label="Generated survey">
+        <div class="result-toolbar" id="downloadBar" hidden>
+          <div>
+            <h2 id="resultTitle">Result</h2>
+            <span id="resultMeta">Ready</span>
+          </div>
+          <div class="download-actions">
+            <button id="downloadMdButton" type="button">Download Markdown</button>
+            <button id="downloadPdfButton" type="button">Download PDF</button>
+          </div>
+        </div>
+        <article class="survey-result" id="resultArea">
+          <div class="empty-state">
+            <h2>Ready for a topic</h2>
+            <p>Enter a topic and run the pipeline to render the final survey here.</p>
+          </div>
+        </article>
+      </section>
+    </main>
+    <script src="/static/app.js"></script>
+  </body>
+</html>
