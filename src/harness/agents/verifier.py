@@ -5,13 +5,13 @@ import logging
 import re
 from typing import Any
 
-from .planner import extract_json
 from ..schemas import ClaimCheck, EvidenceLedger, PaperCollection, VerificationIssue, VerificationReport
+from ..utils.json_utils import extract_json_with_markers
 
 EVIDENCE_RE = re.compile(r"<!--\s*evidence:\s*([^>]+?)\s*-->", re.IGNORECASE)
 CITATION_LABEL_RE = re.compile(r"\[P(\d+)\]")
 AUTHOR_YEAR_RE = re.compile(r"\b([A-Z][A-Za-z]+(?:\s+et al\.)?)\s*\((\d{4})\)")
-REFERENCES_RE = re.compile(r"^## References\s*$", re.MULTILINE)
+REFERENCES_RE = re.compile(r"^#{1,6}\s+References\s*$", re.MULTILINE)
 
 
 class VerifierAgent:
@@ -105,7 +105,7 @@ class VerifierAgent:
         claim_checks = _rule_claim_checks(claim_candidates, valid_evidence_ids)
         if self.use_llm and self.llm is not None and claim_candidates:
             try:
-                claim_checks = _semantic_claim_checks(self.llm, topic, claim_candidates, evidence)
+                claim_checks = _semantic_claim_checks(self.llm, topic, claim_candidates, evidence, self.logger)
             except Exception as exc:
                 self.logger.warning("LLM claim verification failed; using rule claim checks: %s", exc)
 
@@ -261,6 +261,7 @@ def _extract_claim_candidates(markdown: str, evidence: EvidenceLedger, limit: in
         evidence_ids = _extract_evidence_ids(paragraph)
         candidates.append(
             {
+                "claim_id": f"claim_{len(candidates) + 1:03d}",
                 "claim": clean_claim[:900],
                 "evidence_ids": evidence_ids,
                 "evidence_texts": [
@@ -281,29 +282,27 @@ def _extract_claim_candidates(markdown: str, evidence: EvidenceLedger, limit: in
 
 
 def _rule_claim_checks(candidates: list[dict[str, Any]], valid_evidence_ids: set[str]) -> list[ClaimCheck]:
-    checks: list[ClaimCheck] = []
-    for item in candidates:
-        ids = [evidence_id for evidence_id in item["evidence_ids"] if evidence_id in valid_evidence_ids]
-        if ids:
-            checks.append(
-                ClaimCheck(
-                    claim=item["claim"],
-                    status="supported",
-                    evidence_ids=ids,
-                    reason="The paragraph includes valid evidence markers.",
-                )
-            )
-        else:
-            checks.append(
-                ClaimCheck(
-                    claim=item["claim"],
-                    status="weakly_supported",
-                    evidence_ids=[],
-                    reason="No valid evidence marker is attached to this claim.",
-                    suggestion="Attach evidence ids that directly support the paragraph.",
-                )
-            )
-    return checks
+    return [_rule_claim_check(item, valid_evidence_ids) for item in candidates]
+
+
+def _rule_claim_check(item: dict[str, Any], valid_evidence_ids: set[str]) -> ClaimCheck:
+    ids = [evidence_id for evidence_id in item["evidence_ids"] if evidence_id in valid_evidence_ids]
+    if ids:
+        return ClaimCheck(
+            claim_id=item.get("claim_id", ""),
+            claim=item["claim"],
+            status="supported",
+            evidence_ids=ids,
+            reason="The paragraph includes valid evidence markers.",
+        )
+    return ClaimCheck(
+        claim_id=item.get("claim_id", ""),
+        claim=item["claim"],
+        status="weakly_supported",
+        evidence_ids=[],
+        reason="No valid evidence marker is attached to this claim.",
+        suggestion="Attach evidence ids that directly support the paragraph.",
+    )
 
 
 def _semantic_claim_checks(
@@ -311,45 +310,107 @@ def _semantic_claim_checks(
     topic: str,
     candidates: list[dict[str, Any]],
     evidence: EvidenceLedger,
+    logger: logging.Logger | None = None,
 ) -> list[ClaimCheck]:
     valid_evidence_ids = {item.evidence_id for item in evidence.evidence}
-    prompt = (
+    candidate_by_id = {item["claim_id"]: item for item in candidates}
+    try:
+        data = extract_json_with_markers(_call_llm(llm, _build_batch_prompt(topic, candidates), max_tokens=1800))
+        checks_by_id = _sanitize_claim_checks(data.get("claim_checks"), candidate_by_id, valid_evidence_ids)
+        if checks_by_id:
+            return [
+                checks_by_id.get(item["claim_id"]) or _rule_claim_check(item, valid_evidence_ids)
+                for item in candidates
+            ]
+        raise ValueError("LLM verifier returned no usable batch claim checks.")
+    except Exception as exc:
+        if logger:
+            logger.warning("LLM verifier batch failed; trying per-claim verification: %s", exc)
+
+    checks: list[ClaimCheck] = []
+    semantic_successes = 0
+    for candidate in candidates:
+        try:
+            raw = _call_llm(llm, _build_single_claim_prompt(topic, candidate), max_tokens=600)
+            data = extract_json_with_markers(raw)
+            sanitized = _sanitize_single_claim_check(data, candidate, valid_evidence_ids)
+            semantic_successes += 1
+            checks.append(sanitized)
+        except Exception:
+            checks.append(_rule_claim_check(candidate, valid_evidence_ids))
+    if logger:
+        logger.info("LLM verifier per-claim succeeded: %s/%s.", semantic_successes, len(candidates))
+    return checks
+
+
+def _build_batch_prompt(topic: str, candidates: list[dict[str, Any]]) -> str:
+    return (
         "You are verifying whether academic survey claims are supported by their attached evidence.\n"
         "Use ONLY the provided evidence texts. Do not add new citations or paper IDs.\n"
         "For each claim, return status as one of: supported, weakly_supported, unsupported.\n"
-        "Return a strict JSON object with key claim_checks. No markdown.\n\n"
+        "Return ONLY one JSON object wrapped by BEGIN_JSON and END_JSON.\n\n"
+        "BEGIN_JSON\n"
+        '{"claim_checks":[{"claim_id":"claim_001","status":"supported","evidence_ids":["evidence_001"],"reason":"...","suggestion":null}]}\n'
+        "END_JSON\n\n"
         f"TOPIC: {topic}\n"
         f"CLAIMS:\n{json.dumps(candidates, ensure_ascii=False, indent=2)}"
     )
-    data = extract_json(_call_llm(llm, prompt, max_tokens=1800))
-    raw_checks = data.get("claim_checks")
+
+
+def _build_single_claim_prompt(topic: str, candidate: dict[str, Any]) -> str:
+    return (
+        "Verify whether one academic survey claim is supported by its attached evidence.\n"
+        "Use ONLY the provided evidence text. Do not add new citations or paper IDs.\n"
+        "Return ONLY one JSON object wrapped by BEGIN_JSON and END_JSON:\n"
+        "BEGIN_JSON\n"
+        '{"claim_id":"claim_001","status":"supported","evidence_ids":["evidence_001"],"reason":"...","suggestion":null}\n'
+        "END_JSON\n\n"
+        f"TOPIC: {topic}\n"
+        f"CLAIM:\n{json.dumps(candidate, ensure_ascii=False, indent=2)}"
+    )
+
+
+def _sanitize_claim_checks(
+    raw_checks: Any,
+    candidate_by_id: dict[str, dict[str, Any]],
+    valid_evidence_ids: set[str],
+) -> dict[str, ClaimCheck]:
     if not isinstance(raw_checks, list):
-        raise ValueError("LLM verifier output missing claim_checks list.")
-    checks: list[ClaimCheck] = []
-    for idx, raw in enumerate(raw_checks[: len(candidates)]):
+        return {}
+    checks: dict[str, ClaimCheck] = {}
+    for raw in raw_checks:
         if not isinstance(raw, dict):
             continue
-        status = raw.get("status")
-        if status not in {"supported", "weakly_supported", "unsupported"}:
-            status = "weakly_supported"
-        candidate = candidates[idx]
-        evidence_ids = [
-            evidence_id
-            for evidence_id in raw.get("evidence_ids", candidate.get("evidence_ids", []))
-            if evidence_id in valid_evidence_ids
-        ]
-        checks.append(
-            ClaimCheck(
-                claim=str(raw.get("claim") or candidate["claim"]),
-                status=status,
-                evidence_ids=list(dict.fromkeys(evidence_ids)),
-                reason=str(raw.get("reason") or ""),
-                suggestion=raw.get("suggestion") if isinstance(raw.get("suggestion"), str) else None,
-            )
-        )
-    if not checks:
-        raise ValueError("LLM verifier returned no usable claim checks.")
+        claim_id = raw.get("claim_id")
+        if not isinstance(claim_id, str) or claim_id not in candidate_by_id:
+            continue
+        checks[claim_id] = _sanitize_single_claim_check(raw, candidate_by_id[claim_id], valid_evidence_ids)
     return checks
+
+
+def _sanitize_single_claim_check(
+    raw: dict[str, Any],
+    candidate: dict[str, Any],
+    valid_evidence_ids: set[str],
+) -> ClaimCheck:
+    if raw.get("claim_id") != candidate.get("claim_id"):
+        raise ValueError("LLM verifier returned a mismatched claim_id.")
+    status = raw.get("status")
+    if status not in {"supported", "weakly_supported", "unsupported"}:
+        status = "weakly_supported"
+    raw_evidence_ids = raw.get("evidence_ids")
+    if not isinstance(raw_evidence_ids, list):
+        raw_evidence_ids = candidate.get("evidence_ids", [])
+    evidence_ids = [evidence_id for evidence_id in raw_evidence_ids if evidence_id in valid_evidence_ids]
+    suggestion = raw.get("suggestion")
+    return ClaimCheck(
+        claim_id=candidate.get("claim_id", ""),
+        claim=candidate["claim"],
+        status=status,
+        evidence_ids=list(dict.fromkeys(evidence_ids)),
+        reason=str(raw.get("reason") or ""),
+        suggestion=suggestion if isinstance(suggestion, str) else None,
+    )
 
 
 def _truncate(value: str, limit: int) -> str:
@@ -359,13 +420,19 @@ def _truncate(value: str, limit: int) -> str:
 
 def _call_llm(llm: Any, prompt: str, max_tokens: int) -> str:
     if hasattr(llm, "complete"):
-        response = llm.complete(
-            messages=[
+        kwargs = {
+            "messages": [
                 {"role": "system", "content": "You verify claim support and return strict JSON."},
                 {"role": "user", "content": prompt},
             ],
-            temperature=0.0,
-            max_tokens=max_tokens,
-        )
+            "temperature": 0.0,
+            "max_tokens": max_tokens,
+            "extra": {"thinking_mode": False},
+        }
+        try:
+            response = llm.complete(**kwargs)
+        except TypeError:
+            kwargs.pop("extra", None)
+            response = llm.complete(**kwargs)
         return response.content
     return llm.chat(prompt)

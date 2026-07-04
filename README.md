@@ -105,14 +105,22 @@ best-effort live quality improvements:
 
 - Stage 2 `read` has broader Sciverse metadata extraction for authors, years,
   venues, abstracts, URLs, and DOIs. It keeps raw Sciverse items in metadata for
-  debugging and deduplicates papers by DOI, normalized title, and URL.
+  debugging, recursively searches nested metadata, cleans encoded author lists,
+  and deduplicates papers by DOI, normalized title, and URL.
 - Stage 3 `synthesize` can call Intern-S2 in non-mock runs to build a stronger
   taxonomy, method comparison, open challenges, and section plan from packed
-  evidence.
+  evidence. JSON output is extracted from `BEGIN_JSON` / `END_JSON`, fenced
+  JSON, or prose-wrapped objects, and one repair call is attempted before
+  deterministic fallback.
 - Stage 4 `write` can call Intern-S2 in non-mock runs to draft more natural
-  Markdown from the synthesis, reference map, and evidence snippets.
+  Markdown from the synthesis, reference map, and evidence snippets. References
+  are always generated from `papers.json`; missing or model-generated References
+  are replaced by the program, and model thinking notes or drafts without valid
+  evidence markers are rejected before verification.
 - Stage 5 `verify` can call Intern-S2 in non-mock runs for evidence-aware
   claim support checks: `supported`, `weakly_supported`, or `unsupported`.
+  Batch verification falls back to per-claim verification before using the rule
+  checker for any remaining failed claims.
 - Mock mode never depends on real API keys:
 
 ```bash

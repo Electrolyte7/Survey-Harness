@@ -7,6 +7,7 @@ import sys
 from src.harness.pipeline import HarnessPipeline
 
 STAGES = {"plan", "read", "synthesize", "write", "verify", "polish", "all"}
+STAGE_ORDER = ["plan", "read", "synthesize", "write", "verify", "polish"]
 
 
 def parse_args() -> argparse.Namespace:
@@ -39,6 +40,22 @@ def main() -> int:
 
 
 def _run_stage(pipeline: HarnessPipeline, topic: str, stage: str):
+    if stage == "all":
+        result = None
+        total = len(STAGE_ORDER)
+        for index, stage_name in enumerate(STAGE_ORDER, start=1):
+            _print_progress(index, total, stage_name, "start")
+            result = _run_single_stage(pipeline, topic, stage_name)
+            _print_progress(index, total, stage_name, "done")
+        return result
+
+    _print_progress(1, 1, stage, "start")
+    result = _run_single_stage(pipeline, topic, stage)
+    _print_progress(1, 1, stage, "done")
+    return result
+
+
+def _run_single_stage(pipeline: HarnessPipeline, topic: str, stage: str):
     if stage == "plan":
         return pipeline.run_plan(topic=topic)
     if stage == "read":
@@ -52,9 +69,12 @@ def _run_stage(pipeline: HarnessPipeline, topic: str, stage: str):
         return pipeline.run_verify(topic=topic)
     if stage == "polish":
         return pipeline.run_polish(topic=topic)
-    if stage == "all":
-        return pipeline.run_all(topic=topic)
     raise ValueError(f"Unsupported stage: {stage}")
+
+
+def _print_progress(index: int, total: int, stage: str, state: str) -> None:
+    suffix = "..." if state == "start" else " done"
+    print(f"[{index}/{total}] {stage}{suffix}", file=sys.stderr, flush=True)
 
 
 def _output_summary(stage: str) -> str:

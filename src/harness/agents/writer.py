@@ -9,7 +9,7 @@ from ..schemas import EvidenceLedger, Paper, PaperCollection, SynthesisOutput, S
 
 EVIDENCE_RE = re.compile(r"<!--\s*evidence:\s*([^>]+?)\s*-->", re.IGNORECASE)
 CITATION_LABEL_RE = re.compile(r"\[P(\d+)\]")
-REFERENCES_RE = re.compile(r"^## References\s*$", re.MULTILINE)
+REFERENCES_RE = re.compile(r"^#{1,6}\s+References\s*$", re.MULTILINE)
 
 
 class WriterAgent:
@@ -159,8 +159,14 @@ class WriterAgent:
         markdown = (_call_llm(self.llm, prompt, max_tokens=3200) or "").strip()
         if not markdown:
             raise ValueError("LLM writer returned empty output.")
-        markdown = _sanitize_markdown(markdown, topic, papers, evidence)
+        if len(markdown) < 300 and not _has_second_level_heading(markdown):
+            raise ValueError("LLM writer output is too short and lacks section structure.")
+        markdown = _sanitize_markdown(markdown, topic, papers, evidence, self.logger)
+        if _looks_like_thinking_output(markdown) and _survey_heading_count(markdown) == 0:
+            raise ValueError("LLM writer returned planning notes instead of survey content.")
         used_evidence_ids = _extract_valid_evidence_ids(markdown, evidence)
+        if not used_evidence_ids:
+            raise ValueError("LLM writer output has no valid evidence markers.")
         used_paper_ids = _extract_used_paper_ids(markdown, papers)
         return SurveyDraft(
             topic=topic,
@@ -266,6 +272,8 @@ def _build_writer_prompt(
         "Include these sections: Title, Abstract, Introduction, Background and Problem Definition, "
         "Taxonomy of Existing Methods, Representative Methods, Method Comparison, "
         "Challenges and Future Directions, Conclusion, References.\n"
+        f"Start the response with '# {topic}: A Survey'.\n"
+        "Do not include a thinking process, analysis notes, planning notes, or scratchpad.\n"
         "Return Markdown only.\n\n"
         f"INPUT:\n{json.dumps(payload, ensure_ascii=False, indent=2)}"
     )
@@ -276,12 +284,15 @@ def _sanitize_markdown(
     topic: str,
     papers: PaperCollection,
     evidence: EvidenceLedger,
+    logger: logging.Logger | None = None,
 ) -> str:
+    markdown = _strip_thinking_preamble(markdown)
+    markdown = _ensure_title(markdown, topic)
+    markdown = _normalize_heading_levels(markdown)
     valid_evidence_ids = {chunk.evidence_id for chunk in evidence.evidence}
     valid_labels = {f"P{idx}" for idx, _ in enumerate(papers.papers, start=1)}
-    if "## References" not in markdown:
-        raise ValueError("LLM writer output is missing a References section.")
-    labels = {f"P{match.group(1)}" for match in CITATION_LABEL_RE.finditer(markdown)}
+    body_for_label_check = _body_without_references(markdown)
+    labels = {f"P{match.group(1)}" for match in CITATION_LABEL_RE.finditer(body_for_label_check)}
     invalid_labels = labels - valid_labels
     if invalid_labels:
         raise ValueError(f"LLM writer output references unknown paper labels: {sorted(invalid_labels)}")
@@ -292,19 +303,85 @@ def _sanitize_markdown(
         return f"<!-- evidence: {', '.join(valid)} -->" if valid else ""
 
     markdown = EVIDENCE_RE.sub(clean_marker, markdown).strip()
-    if not markdown.startswith("#"):
-        markdown = f"# {topic}: A Survey\n\n{markdown}"
-    markdown = _replace_references(markdown, papers)
+    markdown = _replace_references(markdown, papers, logger)
     return markdown
 
 
-def _replace_references(markdown: str, papers: PaperCollection) -> str:
+def _strip_thinking_preamble(markdown: str) -> str:
+    markdown = re.sub(r"<think>.*?</think>", "", markdown, flags=re.IGNORECASE | re.DOTALL).strip()
+    required_heading = re.search(
+        r"^##\s+(Abstract|Introduction|Background and Problem Definition|Taxonomy of Existing Methods|Representative Methods|Method Comparison|Challenges and Future Directions|Conclusion)\s*$",
+        markdown,
+        flags=re.MULTILINE,
+    )
+    title = re.search(r"^#\s+.+$", markdown, flags=re.MULTILINE)
+    if title and (not required_heading or title.start() <= required_heading.start()):
+        return markdown[title.start() :].strip()
+    if required_heading and _looks_like_thinking_output(markdown[: required_heading.start()]):
+        return markdown[required_heading.start() :].strip()
+    return markdown
+
+
+def _ensure_title(markdown: str, topic: str) -> str:
+    markdown = markdown.strip()
+    if not markdown:
+        return f"# {topic}: A Survey"
+    lines = markdown.splitlines()
+    first_idx = next((idx for idx, line in enumerate(lines) if line.strip()), None)
+    if first_idx is None:
+        return f"# {topic}: A Survey"
+    first = lines[first_idx].strip()
+    if re.fullmatch(r"#\s+Title\s*", first, flags=re.IGNORECASE):
+        next_idx = next((idx for idx in range(first_idx + 1, len(lines)) if lines[idx].strip()), None)
+        if next_idx is not None and not lines[next_idx].lstrip().startswith("#"):
+            lines[first_idx] = f"# {lines[next_idx].strip()}"
+            del lines[next_idx]
+            return "\n".join(lines).strip()
+        lines[first_idx] = f"# {topic}: A Survey"
+        return "\n".join(lines).strip()
+    if not first.startswith("#"):
+        return f"# {topic}: A Survey\n\n{markdown}"
+    return markdown
+
+
+def _normalize_heading_levels(markdown: str) -> str:
+    lines = markdown.splitlines()
+    seen_title = False
+    normalized: list[str] = []
+    for line in lines:
+        match = re.match(r"^#\s+(.+?)\s*$", line)
+        if match:
+            title = match.group(1).strip()
+            if not seen_title:
+                normalized.append(f"# {title}")
+                seen_title = True
+            else:
+                normalized.append(f"## {title}")
+            continue
+        normalized.append(line)
+    return "\n".join(normalized).strip()
+
+
+def _replace_references(
+    markdown: str,
+    papers: PaperCollection,
+    logger: logging.Logger | None = None,
+) -> str:
     match = REFERENCES_RE.search(markdown)
     references = "\n".join(_format_reference(idx, paper) for idx, paper in enumerate(papers.papers, start=1))
     if not match:
+        if logger:
+            logger.info("LLM writer missing References; appending generated References.")
         return markdown.rstrip() + "\n\n## References\n" + references
-    body = markdown[: match.end()].rstrip()
-    return body + "\n" + references
+    if logger:
+        logger.info("LLM writer provided References; replacing with generated References.")
+    body = markdown[: match.start()].rstrip()
+    return body + "\n\n## References\n" + references
+
+
+def _body_without_references(markdown: str) -> str:
+    match = REFERENCES_RE.search(markdown)
+    return markdown[: match.start()] if match else markdown
 
 
 def _extract_valid_evidence_ids(markdown: str, evidence: EvidenceLedger) -> list[str]:
@@ -337,15 +414,60 @@ def _truncate(value: str, limit: int) -> str:
     return value if len(value) <= limit else value[: limit - 3].rstrip() + "..."
 
 
+def _has_second_level_heading(markdown: str) -> bool:
+    return bool(re.search(r"^#{1,6}\s+\S+", markdown, flags=re.MULTILINE))
+
+
+def _survey_heading_count(markdown: str) -> int:
+    required = {
+        "Abstract",
+        "Introduction",
+        "Background and Problem Definition",
+        "Taxonomy of Existing Methods",
+        "Representative Methods",
+        "Method Comparison",
+        "Challenges and Future Directions",
+        "Conclusion",
+    }
+    return sum(
+        1
+        for match in re.finditer(r"^##\s+(.+?)\s*$", markdown, flags=re.MULTILINE)
+        if match.group(1).strip() in required
+    )
+
+
+def _looks_like_thinking_output(markdown: str) -> bool:
+    sample = markdown[:5000].lower()
+    indicators = [
+        "thinking process",
+        "analyze the request",
+        "analyze the input data",
+        "plan the structure",
+        "drafting content",
+        "constraint check",
+        "mapping evidence",
+    ]
+    return any(indicator in sample for indicator in indicators)
+
+
 def _call_llm(llm: Any, prompt: str, max_tokens: int) -> str:
     if hasattr(llm, "complete"):
-        response = llm.complete(
-            messages=[
-                {"role": "system", "content": "You write grounded academic Markdown using only provided references."},
+        kwargs = {
+            "messages": [
+                {
+                    "role": "system",
+                    "content": "You write grounded academic Markdown only, without analysis notes.",
+                },
                 {"role": "user", "content": prompt},
             ],
-            temperature=0.2,
-            max_tokens=max_tokens,
-        )
+            "temperature": 0.2,
+            "max_tokens": max_tokens,
+            "extra": {"thinking_mode": False},
+        }
+        try:
+            response = llm.complete(**kwargs)
+        except TypeError:
+            kwargs.pop("extra", None)
+            response = llm.complete(**kwargs)
         return response.content
     return llm.chat(prompt)

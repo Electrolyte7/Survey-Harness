@@ -93,6 +93,7 @@ class VerificationIssue(BaseModel):
 
 
 class ClaimCheck(BaseModel):
+    claim_id: str = ""
     claim: str
     status: str
     evidence_ids: list[str] = Field(default_factory=list)

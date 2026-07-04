@@ -7,6 +7,13 @@ from typing import Any
 from ..schemas import EvidenceChunk, EvidenceLedger, Paper, PaperCollection, PlanOutput
 from ..skills.adapters.sciverse import SciverseClient
 
+AUTHOR_FIELDS = {"authors", "author", "creator", "creators"}
+YEAR_FIELDS = {"year", "publication_year", "published_year", "date", "published_at", "publication_date"}
+VENUE_FIELDS = {"venue", "journal", "conference", "source_title", "publication", "container_title"}
+URL_FIELDS = {"url", "pdf_url", "landing_page", "external_url", "link", "links", "source_url"}
+DOI_FIELDS = {"doi", "document_doi"}
+ABSTRACT_FIELDS = {"abstract", "summary", "description"}
+
 
 class ReaderAgent:
     def __init__(
@@ -82,12 +89,24 @@ class ReaderAgent:
                 )
 
         valid_paper_ids = {paper.paper_id for paper in papers}
+        self._log_metadata_stats(papers)
         return (
             PaperCollection(topic=plan.topic, papers=papers),
             EvidenceLedger(
                 topic=plan.topic,
                 evidence=_dedupe_evidence([item for item in evidence if item.paper_id in valid_paper_ids]),
             ),
+        )
+
+    def _log_metadata_stats(self, papers: list[Paper]) -> None:
+        self.logger.info(
+            "Sciverse metadata extraction: papers=%s, authors=%s, years=%s, venues=%s, urls=%s, dois=%s",
+            len(papers),
+            sum(bool(paper.authors) for paper in papers),
+            sum(paper.year is not None for paper in papers),
+            sum(bool(paper.venue) for paper in papers),
+            sum(bool(paper.url) for paper in papers),
+            sum(bool(paper.doi) for paper in papers),
         )
 
     def _mock_read(self, plan: PlanOutput) -> tuple[PaperCollection, EvidenceLedger]:
@@ -188,14 +207,16 @@ def _as_string_list(value: Any) -> list[str]:
         for item in value:
             if isinstance(item, dict):
                 name = item.get("name") or item.get("full_name") or item.get("display_name")
-                if name:
-                    names.append(str(name).strip())
+                names.extend(_as_string_list(name))
             else:
-                name = _decode_author_value(item)
-                if name:
-                    names.append(name)
+                names.extend(_as_string_list(item) if isinstance(item, str) else [_decode_author_value(item)])
         return list(dict.fromkeys(name for name in names if name))
     if isinstance(value, str) and value.strip():
+        decoded = _decode_author_string(value)
+        if decoded:
+            return decoded
+        if _looks_like_numeric_pollution(value):
+            return []
         return [part.strip() for part in re.split(r";|,\s+(?=[A-Z])", value) if part.strip()]
     return []
 
@@ -239,14 +260,15 @@ def _paper_from_hit(hit: dict[str, Any], paper_id: str) -> Paper:
         hit,
         ["title", "paper_title", "doc_title", "document_title", "name", "metadata.title"],
     ) or "Untitled Paper"
-    doi = _normalize_doi(_first_str(hit, ["doi", "DOI", "metadata.doi", "metadata.DOI"]))
-    url = _first_str(
-        hit,
-        ["url", "pdf_url", "landing_page", "external_url", "metadata.url", "metadata.pdf_url"],
-    )
+    doi = _normalize_doi(_first_str(hit, ["doi", "DOI", "document_doi", "metadata.doi", "metadata.DOI"]))
+    if not doi:
+        doi = _normalize_doi(_string_value(_find_field_recursive(hit, DOI_FIELDS)))
+    url = _first_url(hit)
     if not url and doi:
         url = f"https://doi.org/{doi}"
     abstract = _first_text(hit, ["abstract", "summary", "description", "metadata.abstract"])
+    if not abstract:
+        abstract = _string_value(_find_field_recursive(hit, ABSTRACT_FIELDS)) or ""
     authors = _first_authors(hit)
     year = _first_year(hit)
     venue = _first_str(
@@ -257,11 +279,15 @@ def _paper_from_hit(hit: dict[str, Any], paper_id: str) -> Paper:
             "conference",
             "source_title",
             "publication",
+            "container_title",
             "metadata.venue",
             "metadata.journal",
             "metadata.source_title",
+            "metadata.container_title",
         ],
     )
+    if not venue:
+        venue = _string_value(_find_field_recursive(hit, VENUE_FIELDS))
     return Paper(
         paper_id=paper_id,
         title=title,
@@ -282,7 +308,41 @@ def _first_authors(hit: dict[str, Any]) -> list[str]:
         authors = _as_string_list(value)
         if authors:
             return authors
-    return []
+    return _as_string_list(_find_field_recursive(hit, AUTHOR_FIELDS))
+
+
+def _first_url(hit: dict[str, Any]) -> str | None:
+    for key in [
+        "url",
+        "pdf_url",
+        "landing_page",
+        "external_url",
+        "link",
+        "source_url",
+        "metadata.url",
+        "metadata.pdf_url",
+        "metadata.source_url",
+    ]:
+        url = _url_from_value(_get_field(hit, key))
+        if url:
+            return url
+    return _url_from_value(_find_field_recursive(hit, URL_FIELDS))
+
+
+def _url_from_value(value: Any) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    if isinstance(value, dict):
+        for key in ["url", "href", "link", "pdf_url", "landing_page", "external_url", "source_url"]:
+            url = _url_from_value(value.get(key))
+            if url:
+                return url
+    if isinstance(value, list):
+        for item in value:
+            url = _url_from_value(item)
+            if url:
+                return url
+    return None
 
 
 def _first_year(hit: dict[str, Any]) -> int | None:
@@ -300,7 +360,7 @@ def _first_year(hit: dict[str, Any]) -> int | None:
         year = _as_int(_get_field(hit, key))
         if year is not None:
             return year
-    return None
+    return _as_int(_find_field_recursive(hit, YEAR_FIELDS))
 
 
 def _first_str(hit: dict[str, Any], keys: list[str]) -> str | None:
@@ -340,6 +400,37 @@ def _normalize_doi(value: str | None) -> str | None:
     doi = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", doi, flags=re.IGNORECASE)
     doi = doi.removeprefix("doi:").strip()
     return doi or None
+
+
+def _find_field_recursive(raw: Any, candidate_names: set[str]) -> Any:
+    normalized_names = {name.casefold() for name in candidate_names}
+    if isinstance(raw, dict):
+        for key, value in raw.items():
+            if key.casefold() in normalized_names and value not in (None, "", []):
+                return value
+        for value in raw.values():
+            found = _find_field_recursive(value, candidate_names)
+            if found not in (None, "", []):
+                return found
+    elif isinstance(raw, list):
+        for value in raw:
+            found = _find_field_recursive(value, candidate_names)
+            if found not in (None, "", []):
+                return found
+    return None
+
+
+def _string_value(value: Any) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    if value is not None and not isinstance(value, (dict, list)):
+        return str(value).strip()
+    if isinstance(value, list):
+        for item in value:
+            text = _string_value(item)
+            if text:
+                return text
+    return None
 
 
 def _normalize_title(value: str) -> str:
@@ -384,8 +475,31 @@ def _decode_author_value(value: Any) -> str:
         try:
             return bytes(value).decode("utf-8").strip()
         except ValueError:
-            return " ".join(str(item) for item in value)
+            return ""
     if isinstance(value, list):
         decoded = [_decode_author_value(item) for item in value]
         return ", ".join(item for item in decoded if item)
     return str(value).strip() if value else ""
+
+
+def _decode_author_string(value: str) -> list[str]:
+    groups = re.findall(r"\[(?:\s*\d+\s*,?)+\s*\]", value.strip())
+    decoded: list[str] = []
+    for group in groups:
+        ints = [int(match) for match in re.findall(r"\d+", group)]
+        name = _decode_author_value(ints)
+        if name and _is_reasonable_author(name):
+            decoded.append(name)
+    return list(dict.fromkeys(decoded))
+
+
+def _looks_like_numeric_pollution(value: str) -> bool:
+    text = value.strip()
+    digit_count = len(re.findall(r"\d+", text))
+    return digit_count >= 3 and bool(re.fullmatch(r"[\[\]\d\s,;]+", text))
+
+
+def _is_reasonable_author(value: str) -> bool:
+    if not value or len(value) > 300:
+        return False
+    return any(char.isalpha() for char in value)
