@@ -1,8 +1,23 @@
 # Survey Harness
 
-Agentic harness for academic survey workflows. The current codebase keeps the
-original plan-stage pipeline and adds an Intern-S2 backend adapter, a small
-tool-calling agent loop, and MinerU/Sciverse skill adapters.
+Agentic harness for academic survey workflows. The pipeline now supports a
+complete mockable path from a topic to a polished Markdown survey:
+
+```text
+topic
+  ↓
+plan.json
+  ↓
+papers.json / evidence.json
+  ↓
+synthesis.json
+  ↓
+survey_draft.md
+  ↓
+verification_report.json / survey_verified.md
+  ↓
+final_survey.md
+```
 
 ## Setup
 
@@ -15,6 +30,12 @@ conda activate survey-harness
 
 ```bash
 pip install -r requirements.txt
+```
+
+For development and tests:
+
+```bash
+pip install -r requirements-dev.txt
 ```
 
 ## Configure API
@@ -31,6 +52,9 @@ Edit `.env` and fill in:
 
 Do not commit `.env`. It is ignored by `.gitignore`.
 
+Real API keys are optional. The mock demo path does not depend on Intern-S2,
+Sciverse, or MinerU credentials.
+
 Official Intern-S2 defaults:
 
 ```dotenv
@@ -39,14 +63,29 @@ INTERN_S2_MODEL=intern-s2-preview
 INTERN_S2_THINKING_MODE=true
 ```
 
-## Run Mock Tests
+## Supported Stages
+
+- `plan`: produce `outputs/plan.json`
+- `read`: retrieve or mock papers and evidence
+- `synthesize`: build a taxonomy, method comparison, and challenges
+- `write`: generate a Markdown survey draft
+- `verify`: check citations, evidence ids, and weak support
+- `polish`: produce final Markdown with tables and a Mermaid pipeline diagram
+- `all`: run `plan → read → synthesize → write → verify → polish`
+
+## Run Mock Pipeline
 
 ```bash
 python run_pipeline.py --topic "World Models" --stage plan --mock
-python run_pipeline.py --topic "Large Language Model Unlearning" --stage plan --mock
+python run_pipeline.py --topic "World Models" --stage read --mock
+python run_pipeline.py --topic "World Models" --stage synthesize --mock
+python run_pipeline.py --topic "World Models" --stage write --mock
+python run_pipeline.py --topic "World Models" --stage verify --mock
+python run_pipeline.py --topic "World Models" --stage polish --mock
+python run_pipeline.py --topic "World Models" --stage all --mock
 ```
 
-## Run Existing Plan Pipeline
+## Run Plan Pipeline With Optional Live Backend
 
 ```bash
 # Uses MockLLM automatically if no Intern key is configured.
@@ -98,12 +137,6 @@ Run unit and mocked integration tests:
 python -m pytest tests -q
 ```
 
-Expected current result:
-
-```text
-14 passed
-```
-
 Live smoke checks verified during development:
 
 - Intern-S2 minimal chat
@@ -114,6 +147,15 @@ Live smoke checks verified during development:
 ## Outputs
 
 - `outputs/plan.json`
+- `outputs/papers.json`
+- `outputs/evidence.json`
+- `outputs/synthesis.json`
+- `outputs/survey_draft.md`
+- `outputs/survey_draft.json`
+- `outputs/verification_report.json`
+- `outputs/survey_verified.md`
+- `outputs/final_survey.md`
+- `outputs/final_survey.json`
 - `logs/run.log`
 
 `outputs/` and `logs/` are runtime artifacts and should not be committed for new changes.
