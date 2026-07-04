@@ -82,6 +82,8 @@ Current skill adapters:
 
 - MinerU: `mineru_parse_url`, `mineru_parse_file`, `mineru_get_result`
 - Sciverse: `sciverse_list_catalog`, `sciverse_search_papers`, `sciverse_semantic_search`, `sciverse_read_content`, `sciverse_get_resource`
+- arXiv: `arxiv_search_papers`, `arxiv_get_paper`, `arxiv_download_pdf`
+- Survey review helpers: `survey_plan_queries`, `survey_compact_evidence`
 - Research images: `generate_research_figure`
 
 Build the default tool manager with:
@@ -95,6 +97,8 @@ manager = build_default_skill_manager()
 For literature survey recall, use Sciverse tools flexibly instead of relying on
 one narrow query:
 
+- Use `survey_plan_queries` to turn a topic into compact search queries before
+  calling Sciverse.
 - Use `sciverse_search_papers` for metadata-first candidate discovery across
   titles, abstracts, years, venues, authors, keywords, DOI, publication types,
   and advanced filters from `sciverse_list_catalog`.
@@ -106,6 +110,14 @@ one narrow query:
   and `offset` pairs into surrounding Markdown context.
 - Use `sciverse_get_resource` only when Markdown content references an explicit
   figure or table resource file.
+- Use `survey_compact_evidence` after retrieval to deduplicate records and keep
+  source references token-efficient for synthesis.
+
+Use arXiv as a lightweight supplement for recent preprints and fresh leads that
+Sciverse may not cover yet. `arxiv_search_papers` returns metadata, abstracts,
+and PDF URLs. `arxiv_download_pdf` saves a local PDF artifact and returns a
+`mineru_parse_file` hint so MinerU can parse full text when needed. arXiv does
+not require an API key; keep `ARXIV_REQUEST_DELAY_SECONDS=3` for polite access.
 
 ## Research Figure Generation
 

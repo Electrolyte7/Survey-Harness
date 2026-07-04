@@ -92,6 +92,24 @@ def test_list_catalog_uses_official_meta_catalog_get_endpoint() -> None:
     assert call["params"] == {"include_sample_values": True}
 
 
+def test_read_content_rejects_metadata_unique_id_before_api_call() -> None:
+    session = FakeSession(FakeResponse(200, {"content": "should not be called"}))
+    client = SciverseClient(base_url="https://api.sciverse.space", token="token", session=session)
+
+    result = client.read_content({"doc_id": "paper:10.1000/example", "offset": 0})
+
+    assert result["ok"] is False
+    assert result["error_type"] == "InvalidDocId"
+    assert "unique_id" in result["message"]
+    assert "Next call should be" in result["message"]
+    assert "sciverse_semantic_search" in result["message"]
+    assert result["invalid_identifier_type"] == "metadata_unique_id"
+    assert result["recommended_next_tool"] == "sciverse_semantic_search"
+    assert result["recommended_arguments"]["top_k"] == 20
+    assert result["recommended_arguments"]["mode"] == "quality"
+    assert session.calls == []
+
+
 def test_build_sciverse_tools_registers_five_tools() -> None:
     tools = build_sciverse_tools(SciverseClient(base_url="https://api.sciverse.space", token="token"))
 
@@ -107,14 +125,6 @@ def test_build_sciverse_tools_registers_five_tools() -> None:
 def test_sciverse_tool_descriptions_explain_flexible_survey_retrieval_workflow() -> None:
     tools = {tool.name: tool.to_openai_tool()["function"] for tool in build_sciverse_tools()}
 
-    semantic = tools["sciverse_semantic_search"]
-    assert "query expansion" in semantic["description"]
-    assert "top_k" in semantic["description"]
-    assert "doc_id" in semantic["description"]
-    semantic_props = semantic["parameters"]["properties"]
-    assert semantic_props["top_k"]["default"] == 20
-    assert "Use 20-50" in semantic_props["top_k"]["description"]
-
     metadata = tools["sciverse_search_papers"]
     assert "metadata-first" in metadata["description"]
     metadata_props = metadata["parameters"]["properties"]
@@ -124,6 +134,34 @@ def test_sciverse_tool_descriptions_explain_flexible_survey_retrieval_workflow()
     assert "sort_by" in metadata_props
     assert metadata_props["page_size"]["default"] == 50
 
+    semantic = tools["sciverse_semantic_search"]
+    assert "query expansion" in semantic["description"]
+    assert "top_k" in semantic["description"]
+    assert "doc_id" in semantic["description"]
+    semantic_props = semantic["parameters"]["properties"]
+    assert semantic_props["top_k"]["default"] == 20
+    assert "Use 20-50" in semantic_props["top_k"]["description"]
+
     content = tools["sciverse_read_content"]
     assert "after search hits" in content["description"]
     assert "doc_id" in content["description"]
+
+
+def test_sciverse_tool_descriptions_distinguish_unique_id_from_doc_id() -> None:
+    tools = {tool.name: tool.to_openai_tool()["function"] for tool in build_sciverse_tools()}
+
+    catalog = tools["sciverse_list_catalog"]
+    assert "Do not use this to recover from InvalidDocId" in catalog["description"]
+
+    metadata = tools["sciverse_search_papers"]
+    assert "unique_id" in metadata["description"]
+    assert "not a full-text doc_id" in metadata["description"]
+    assert "do not pass unique_id to sciverse_read_content" in metadata["description"]
+
+    semantic = tools["sciverse_semantic_search"]
+    assert "doc_id and offset" in semantic["description"]
+    assert "When metadata results only contain unique_id" in semantic["description"]
+
+    content = tools["sciverse_read_content"]
+    assert "Do not pass metadata unique_id" in content["description"]
+    assert "requires doc_id" in content["parameters"]["properties"]["doc_id"]["description"]

@@ -31,6 +31,28 @@ class SciverseClient:
         return self._post("agentic-search", arguments)
 
     def read_content(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        doc_id = str(arguments.get("doc_id") or "")
+        if _looks_like_metadata_unique_id(doc_id):
+            lookup_hint = _metadata_lookup_hint(doc_id)
+            return {
+                "ok": False,
+                "error_type": "InvalidDocId",
+                "message": (
+                    "The provided doc_id looks like a metadata unique_id, not a full-text doc_id. "
+                    "Do not pass unique_id to sciverse_read_content. Next call should be "
+                    "sciverse_semantic_search with the paper title, topic, or DOI to obtain a full-text "
+                    "doc_id and offset first."
+                ),
+                "invalid_identifier": doc_id,
+                "invalid_identifier_type": "metadata_unique_id",
+                "recommended_next_tool": "sciverse_semantic_search",
+                "recommended_arguments": {
+                    "query": lookup_hint,
+                    "top_k": 20,
+                    "mode": "quality",
+                },
+                "retryable": False,
+            }
         return self._get("content", arguments)
 
     def get_resource(self, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -92,7 +114,8 @@ def build_sciverse_tools(client: SciverseClient | None = None) -> list[ToolSpec]
             name="sciverse_list_catalog",
             description=(
                 "List available Sciverse metadata fields, searchable fields, filter operators, and sample values. "
-                "Use before complex metadata filtering when the exact field name or operator is uncertain."
+                "Use before complex metadata filtering when the exact field name or operator is uncertain. "
+                "Do not use this to recover from InvalidDocId; follow the error's recommended_next_tool instead."
             ),
             parameters={
                 "type": "object",
@@ -111,7 +134,9 @@ def build_sciverse_tools(client: SciverseClient | None = None) -> list[ToolSpec]
                 "Run metadata-first literature search over paper records for broad survey recall, title/abstract "
                 "discovery, DOI/year/venue filtering, and candidate pool construction. Use this together with "
                 "sciverse_semantic_search: first broaden candidate papers with metadata, then retrieve evidence "
-                "chunks semantically. For survey work, prefer page_size around 50 and vary query wording."
+                "chunks semantically. Metadata results may include unique_id for record identity; unique_id is "
+                "not a full-text doc_id, so do not pass unique_id to sciverse_read_content unless a separate doc_id "
+                "field is explicitly present. For survey work, prefer page_size around 50 and vary query wording."
             ),
             parameters={
                 "type": "object",
@@ -180,7 +205,8 @@ def build_sciverse_tools(client: SciverseClient | None = None) -> list[ToolSpec]
                 "Search scientific literature chunks semantically for RAG evidence, survey synthesis, and passage-level "
                 "support. For broad literature reviews, use query expansion: issue several focused queries with synonyms, "
                 "methods, applications, and review/survey phrasing; set top_k to 20-50; deduplicate by doc_id; then call "
-                "sciverse_read_content on promising doc_id and offset values."
+                "sciverse_read_content on promising doc_id and offset values. When metadata results only contain unique_id, "
+                "run semantic search with title/topic phrases to obtain full-text doc_id and offset before reading content."
             ),
             parameters={
                 "type": "object",
@@ -217,12 +243,16 @@ def build_sciverse_tools(client: SciverseClient | None = None) -> list[ToolSpec]
             description=(
                 "Read a Markdown content slice for a Sciverse doc_id and byte offset after search hits. "
                 "Use this to expand promising semantic chunks into surrounding context, methods, results, "
-                "tables, figure references, and citation-worthy evidence."
+                "tables, figure references, and citation-worthy evidence. Do not pass metadata unique_id here; "
+                "use only a full-text doc_id returned by semantic search or an explicit doc_id field."
             ),
             parameters={
                 "type": "object",
                 "properties": {
-                    "doc_id": {"type": "string", "description": "Full-text document id returned by semantic search hits."},
+                    "doc_id": {
+                        "type": "string",
+                        "description": "Full-text document id returned by semantic search hits; requires doc_id, not metadata unique_id.",
+                    },
                     "offset": {
                         "type": "integer",
                         "description": "Byte or content offset returned by a search hit; use 0 to start at the beginning.",
@@ -268,3 +298,14 @@ def _error_from_response(response: Any) -> dict[str, Any]:
         "message": f"Sciverse API HTTP {response.status_code}: {response.text}",
         "retryable": retryable,
     }
+
+
+def _looks_like_metadata_unique_id(value: str) -> bool:
+    return value.startswith(("paper:", "ebook:"))
+
+
+def _metadata_lookup_hint(value: str) -> str:
+    for prefix in ("paper:", "ebook:"):
+        if value.startswith(prefix):
+            return value[len(prefix) :]
+    return value
