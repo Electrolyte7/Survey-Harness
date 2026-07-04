@@ -51,6 +51,34 @@ def test_semantic_search_posts_to_sciverse_api_with_token() -> None:
     assert call["json"] == {"query": "world models", "top_k": 3}
 
 
+def test_search_papers_accepts_rich_survey_metadata_arguments() -> None:
+    session = FakeSession(FakeResponse(200, {"results": [{"title": "Survey paper"}]}))
+    client = SciverseClient(base_url="https://api.sciverse.space", token="token", session=session)
+
+    result = client.search_papers(
+        {
+            "query": "automated literature review agents",
+            "year_from": 2020,
+            "year_to": 2026,
+            "publication_types": ["article", "review"],
+            "venues": ["Nature Machine Intelligence"],
+            "fields_of_study": ["Computer Science"],
+            "doi": "10.1000/example",
+            "open_access": True,
+            "sort_by": "relevance",
+            "page": 2,
+            "page_size": 50,
+        }
+    )
+
+    assert result["ok"] is True
+    assert session.calls[0]["url"] == "https://api.sciverse.space/meta-search"
+    assert session.calls[0]["json"]["year_to"] == 2026
+    assert session.calls[0]["json"]["publication_types"] == ["article", "review"]
+    assert session.calls[0]["json"]["open_access"] is True
+    assert session.calls[0]["json"]["page_size"] == 50
+
+
 def test_list_catalog_uses_official_meta_catalog_get_endpoint() -> None:
     session = FakeSession(FakeResponse(200, {"catalog": []}))
     client = SciverseClient(base_url="https://api.sciverse.space", token="token", session=session)
@@ -74,3 +102,28 @@ def test_build_sciverse_tools_registers_five_tools() -> None:
         "sciverse_read_content",
         "sciverse_get_resource",
     }
+
+
+def test_sciverse_tool_descriptions_explain_flexible_survey_retrieval_workflow() -> None:
+    tools = {tool.name: tool.to_openai_tool()["function"] for tool in build_sciverse_tools()}
+
+    semantic = tools["sciverse_semantic_search"]
+    assert "query expansion" in semantic["description"]
+    assert "top_k" in semantic["description"]
+    assert "doc_id" in semantic["description"]
+    semantic_props = semantic["parameters"]["properties"]
+    assert semantic_props["top_k"]["default"] == 20
+    assert "Use 20-50" in semantic_props["top_k"]["description"]
+
+    metadata = tools["sciverse_search_papers"]
+    assert "metadata-first" in metadata["description"]
+    metadata_props = metadata["parameters"]["properties"]
+    assert "year_to" in metadata_props
+    assert "publication_types" in metadata_props
+    assert "fields_of_study" in metadata_props
+    assert "sort_by" in metadata_props
+    assert metadata_props["page_size"]["default"] == 50
+
+    content = tools["sciverse_read_content"]
+    assert "after search hits" in content["description"]
+    assert "doc_id" in content["description"]

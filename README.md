@@ -92,6 +92,21 @@ from src.harness.skills.registry import build_default_skill_manager
 manager = build_default_skill_manager()
 ```
 
+For literature survey recall, use Sciverse tools flexibly instead of relying on
+one narrow query:
+
+- Use `sciverse_search_papers` for metadata-first candidate discovery across
+  titles, abstracts, years, venues, authors, keywords, DOI, publication types,
+  and advanced filters from `sciverse_list_catalog`.
+- Use `sciverse_semantic_search` for passage-level evidence. Prefer several
+  expanded queries with synonyms, methods, applications, and review/survey
+  phrasing; use `top_k` around 20-50 for broad recall and deduplicate by
+  `doc_id`.
+- Use `sciverse_read_content` after search hits to expand promising `doc_id`
+  and `offset` pairs into surrounding Markdown context.
+- Use `sciverse_get_resource` only when Markdown content references an explicit
+  figure or table resource file.
+
 ## Research Figure Generation
 
 `generate_research_figure` uses an OpenAI-compatible Responses API endpoint
