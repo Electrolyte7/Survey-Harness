@@ -15,6 +15,8 @@ class Settings:
     intern_api_key: str | None
     intern_model: str
     intern_timeout: int
+    intern_thinking_mode: bool
+    intern_max_retries: int
     output_dir: Path
     log_dir: Path
 
@@ -23,18 +25,30 @@ class Settings:
         endpoint = self.intern_api_endpoint.strip()
         if endpoint.startswith("http://") or endpoint.startswith("https://"):
             return endpoint
+        if self.intern_api_base.rstrip("/").endswith("/api/v1") and endpoint.startswith("/api/v1/"):
+            endpoint = endpoint[len("/api/v1") :]
         base = self.intern_api_base.rstrip("/") + "/"
         return urljoin(base, endpoint.lstrip("/"))
 
 
 def load_settings() -> Settings:
-    load_dotenv()
+    load_dotenv(Path(".env"))
     return Settings(
-        intern_api_base=os.getenv("INTERN_API_BASE", "https://chat.intern-ai.org.cn"),
-        intern_api_endpoint=os.getenv("INTERN_API_ENDPOINT", "/v1/chat/completions"),
-        intern_api_key=os.getenv("INTERN_API_KEY") or None,
-        intern_model=os.getenv("INTERN_MODEL", "Intern-S2-Preview"),
-        intern_timeout=int(os.getenv("INTERN_TIMEOUT", "60")),
+        intern_api_base=os.getenv("INTERN_S2_API_BASE_URL")
+        or os.getenv("INTERN_API_BASE", "https://chat.intern-ai.org.cn"),
+        intern_api_endpoint=os.getenv("INTERN_API_ENDPOINT", "/api/v1/chat/completions"),
+        intern_api_key=os.getenv("INTERN_S2_API_KEY") or os.getenv("INTERN_API_KEY") or None,
+        intern_model=os.getenv("INTERN_S2_MODEL") or os.getenv("INTERN_MODEL", "intern-s2-preview"),
+        intern_timeout=int(os.getenv("INTERN_S2_TIMEOUT_SECONDS") or os.getenv("INTERN_TIMEOUT", "60")),
+        intern_thinking_mode=_env_bool("INTERN_S2_THINKING_MODE", default=True),
+        intern_max_retries=int(os.getenv("INTERN_S2_MAX_RETRIES", "3")),
         output_dir=Path(os.getenv("OUTPUT_DIR", "outputs")),
         log_dir=Path(os.getenv("LOG_DIR", "logs")),
     )
+
+
+def _env_bool(name: str, *, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
