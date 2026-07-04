@@ -6,8 +6,8 @@ import sys
 
 from src.harness.pipeline import HarnessPipeline
 
-STAGES = {"plan", "read", "synthesize", "write", "verify", "polish", "all"}
-STAGE_ORDER = ["plan", "read", "synthesize", "write", "verify", "polish"]
+STAGES = {"plan", "read", "synthesize", "figures", "write", "verify", "polish", "all"}
+STAGE_ORDER = ["plan", "read", "synthesize", "figures", "write", "verify", "polish"]
 
 
 def parse_args() -> argparse.Namespace:
@@ -63,6 +63,8 @@ def _run_single_stage(pipeline: HarnessPipeline, topic: str, stage: str):
         return {"papers": papers, "evidence": evidence}
     if stage == "synthesize":
         return pipeline.run_synthesize(topic=topic)
+    if stage == "figures":
+        return pipeline.run_figures(topic=topic)
     if stage == "write":
         return pipeline.run_write(topic=topic)
     if stage == "verify":
@@ -82,6 +84,7 @@ def _output_summary(stage: str) -> str:
         "plan": ["outputs/plan.json"],
         "read": ["outputs/papers.json", "outputs/evidence.json"],
         "synthesize": ["outputs/synthesis.json"],
+        "figures": ["outputs/figures.json", "outputs/figures/"],
         "write": ["outputs/survey_draft.md", "outputs/survey_draft.json"],
         "verify": ["outputs/verification_report.json", "outputs/survey_verified.md"],
         "polish": ["outputs/final_survey.md", "outputs/final_survey.json"],
@@ -90,6 +93,8 @@ def _output_summary(stage: str) -> str:
             "outputs/papers.json",
             "outputs/evidence.json",
             "outputs/synthesis.json",
+            "outputs/figures.json",
+            "outputs/figures/",
             "outputs/survey_draft.md",
             "outputs/survey_draft.json",
             "outputs/verification_report.json",

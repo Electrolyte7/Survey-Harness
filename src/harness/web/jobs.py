@@ -11,7 +11,7 @@ from uuid import uuid4
 from src.harness.config import load_settings
 from src.harness.pipeline import HarnessPipeline
 
-STAGE_ORDER = ["plan", "read", "synthesize", "write", "verify", "polish"]
+STAGE_ORDER = ["plan", "read", "synthesize", "figures", "write", "verify", "polish"]
 StageStatus = Literal["pending", "running", "done", "failed"]
 JobStatus = Literal["queued", "running", "done", "failed"]
 
@@ -112,6 +112,8 @@ class JobManager:
             pipeline.run_read(topic)
         elif stage == "synthesize":
             pipeline.run_synthesize(topic)
+        elif stage == "figures":
+            pipeline.run_figures(topic)
         elif stage == "write":
             pipeline.run_write(topic)
         elif stage == "verify":

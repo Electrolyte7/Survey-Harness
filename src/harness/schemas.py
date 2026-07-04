@@ -47,6 +47,27 @@ class EvidenceLedger(BaseModel):
     evidence: list[EvidenceChunk] = Field(default_factory=list)
 
 
+class FigureItem(BaseModel):
+    figure_id: str
+    paper_id: str
+    image_path: str
+    caption: str = ""
+    page: int | None = None
+    section: str | None = None
+    source: str = "mineru"
+    figure_type: str = "unknown"
+    relevance_score: float = 0.0
+    selected: bool = False
+    selected_for_section: str | None = None
+    reason: str = ""
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class FigureCollection(BaseModel):
+    topic: str
+    figures: list[FigureItem] = Field(default_factory=list)
+
+
 class TaxonomyCategory(BaseModel):
     name: str
     description: str

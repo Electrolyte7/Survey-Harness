@@ -2,17 +2,26 @@ from __future__ import annotations
 
 import logging
 import re
+from pathlib import Path, PurePosixPath
 
-from ..schemas import FinalSurvey, PaperCollection, SynthesisOutput, VerificationReport
+from ..schemas import FigureCollection, FigureItem, FinalSurvey, PaperCollection, SynthesisOutput, VerificationReport
 
 TITLE_RE = re.compile(r"^#\s+.+$", re.MULTILINE)
 VERIFICATION_ISSUES_RE = re.compile(r"^##\s+Verification Issues\s*$", re.MULTILINE)
 METHOD_COMPARISON_RE = re.compile(r"^##\s+Method Comparison\s*$", re.MULTILINE)
+H2_RE = re.compile(r"^##\s+(.+?)\s*$", re.MULTILINE)
+TARGET_SECTION_ORDER = [
+    "Taxonomy of Existing Methods",
+    "Representative Methods",
+    "Method Comparison",
+    "Challenges and Future Directions",
+]
 
 
 class PolisherAgent:
-    def __init__(self, logger: logging.Logger | None = None) -> None:
+    def __init__(self, logger: logging.Logger | None = None, output_dir: Path | None = None) -> None:
         self.logger = logger or logging.getLogger(__name__)
+        self.output_dir = Path(output_dir) if output_dir is not None else Path(".")
 
     def polish(
         self,
@@ -21,6 +30,7 @@ class PolisherAgent:
         report: VerificationReport,
         synthesis: SynthesisOutput,
         papers: PaperCollection,
+        figures: FigureCollection | None = None,
     ) -> FinalSurvey:
         status = "passed" if report.passed else "issues found"
         header = [
@@ -34,6 +44,13 @@ class PolisherAgent:
 
         verification_summary, survey_markdown, verification_issues = _split_verified_markdown(verified_markdown)
         survey_markdown = _insert_method_table(survey_markdown, synthesis)
+        survey_markdown = _insert_selected_figures(
+            survey_markdown,
+            figures,
+            papers,
+            self.output_dir,
+            self.logger,
+        )
         title, survey_body = _split_survey_title(survey_markdown)
         appendix = _appendix_markdown(synthesis, verification_issues)
         markdown = "\n\n".join(
@@ -52,11 +69,12 @@ class PolisherAgent:
             markdown=markdown,
             verification_passed=report.passed,
             artifacts={
-                "papers": "outputs/papers.json",
-                "evidence": "outputs/evidence.json",
-                "synthesis": "outputs/synthesis.json",
-                "verification_report": "outputs/verification_report.json",
-                "final_markdown": "outputs/final_survey.md",
+                "papers": "papers.json",
+                "evidence": "evidence.json",
+                "figures": "figures.json",
+                "synthesis": "synthesis.json",
+                "verification_report": "verification_report.json",
+                "final_markdown": "final_survey.md",
             },
         )
 
@@ -100,6 +118,157 @@ def _insert_method_table(survey_markdown: str, synthesis: SynthesisOutput) -> st
         + "\n\n"
         + survey_markdown[match.end() :].lstrip()
     )
+
+
+def _insert_selected_figures(
+    survey_markdown: str,
+    figures: FigureCollection | None,
+    papers: PaperCollection,
+    output_dir: Path,
+    logger: logging.Logger,
+) -> str:
+    if figures is None or not figures.figures:
+        return survey_markdown
+
+    paper_labels = {paper.paper_id: f"P{idx}" for idx, paper in enumerate(papers.papers, start=1)}
+    usable: list[FigureItem] = []
+    for figure in figures.figures:
+        if not figure.selected:
+            continue
+        if figure.paper_id not in paper_labels:
+            logger.warning("Skipping figure %s with unknown paper_id: %s", figure.figure_id, figure.paper_id)
+            continue
+        if _resolve_existing_figure(output_dir, figure.image_path) is None:
+            logger.warning("Skipping figure %s because image is missing or unsafe: %s", figure.figure_id, figure.image_path)
+            continue
+        if not figure.selected_for_section:
+            logger.warning("Skipping figure %s without a target section.", figure.figure_id)
+            continue
+        usable.append(figure)
+
+    if not usable:
+        return survey_markdown
+
+    order = {section: idx for idx, section in enumerate(TARGET_SECTION_ORDER)}
+    usable.sort(
+        key=lambda item: (
+            order.get(item.selected_for_section or "", 99),
+            -item.relevance_score,
+            item.figure_id,
+        )
+    )
+    by_section: dict[str, tuple[int, FigureItem]] = {}
+    for number, figure in enumerate(usable, start=1):
+        section = figure.selected_for_section
+        if section and section not in by_section:
+            by_section[section] = (number, figure)
+
+    matches = list(H2_RE.finditer(survey_markdown))
+    if not matches:
+        return survey_markdown
+
+    parts = [survey_markdown[: matches[0].start()]]
+    for index, match in enumerate(matches):
+        next_start = matches[index + 1].start() if index + 1 < len(matches) else len(survey_markdown)
+        section_title = match.group(1).strip()
+        body = survey_markdown[match.end() : next_start]
+        if section_title in by_section:
+            number, figure = by_section[section_title]
+            body = _insert_after_first_paragraph(
+                body,
+                _figure_markdown(number, figure, paper_labels[figure.paper_id]),
+            )
+        parts.append(match.group(0) + body)
+    return "".join(parts)
+
+
+def _insert_after_first_paragraph(section_body: str, figure_markdown: str) -> str:
+    content = section_body
+    for start, end in _block_spans(content):
+        block = content[start:end].strip()
+        if _is_insertable_paragraph(block):
+            return (
+                content[:end].rstrip()
+                + "\n\n"
+                + figure_markdown
+                + "\n\n"
+                + content[end:].lstrip()
+            )
+    return "\n\n" + figure_markdown + "\n\n" + content.lstrip()
+
+
+def _block_spans(text: str) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    start = 0
+    for match in re.finditer(r"\n{2,}", text):
+        spans.append((start, match.start()))
+        start = match.end()
+    spans.append((start, len(text)))
+    return spans
+
+
+def _is_insertable_paragraph(block: str) -> bool:
+    if not block or not re.search(r"[A-Za-z]", block):
+        return False
+    stripped = block.lstrip()
+    if stripped.startswith(("#", "|", ">", "!", "*Figure")):
+        return False
+    if stripped.startswith("<!--"):
+        return False
+    return True
+
+
+def _figure_markdown(number: int, figure: FigureItem, paper_label: str) -> str:
+    caption = _compact_text(figure.caption, limit=220) or "Selected figure"
+    alt = _compact_text(caption.replace("[", "(").replace("]", ")"), limit=120)
+    details = [f"Source: [{paper_label}]"]
+    if figure.page is not None:
+        details.append(f"page {figure.page}")
+    if figure.section:
+        details.append(f"section: {_compact_text(figure.section, limit=80)}")
+    detail_text = ", ".join(details)
+    reason = _compact_text(figure.reason, limit=240)
+    reason_text = (
+        f" Selected for {figure.selected_for_section} because {reason.rstrip('.')}."
+        if reason
+        else ""
+    )
+    return (
+        f"![Figure {number}: {alt}]({figure.image_path})\n\n"
+        f"*Figure {number}. {_sentence(caption)} {detail_text}.{reason_text}*"
+    )
+
+
+def _resolve_existing_figure(output_dir: Path, image_path: str) -> Path | None:
+    if not image_path or "\\" in image_path or "://" in image_path:
+        return None
+    pure = PurePosixPath(image_path)
+    if pure.is_absolute() or any(part in {"", ".", ".."} for part in pure.parts):
+        return None
+    if len(pure.parts) < 2 or pure.parts[0] != "figures":
+        return None
+    root = (output_dir / "figures").resolve()
+    candidate = (output_dir / Path(*pure.parts)).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError:
+        return None
+    return candidate if candidate.exists() and candidate.is_file() else None
+
+
+def _compact_text(value: str, *, limit: int) -> str:
+    text = re.sub(r"\s+", " ", value).strip()
+    if len(text) <= limit:
+        return text
+    cut = text[: max(1, limit - 3)].rstrip()
+    if " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip(".,;:") + "..."
+
+
+def _sentence(value: str) -> str:
+    text = value.strip()
+    return text if text.endswith((".", "!", "?")) else f"{text}."
 
 
 def _appendix_markdown(synthesis: SynthesisOutput, verification_issues: str) -> str:

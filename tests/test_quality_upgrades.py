@@ -228,6 +228,30 @@ def test_sciverse_author_duplicates_and_initials_are_deduped() -> None:
     ]
 
 
+def test_sciverse_inverted_author_strings_are_normalized_and_deduped() -> None:
+    result = {
+        "ok": True,
+        "hits": [
+            {
+                "title": "World Models Author Formats",
+                "authors": "Zhao, Changyuan; Niyato, Dusit; Changyuan Zhao; D. Niyato",
+                "text": "Evidence.",
+            },
+            {
+                "paper_title": "World Models Author Formats",
+                "metadata": {"authors": "Changyuan Zhao, Dusit Niyato"},
+                "chunk_text": "More evidence.",
+            },
+        ],
+    }
+    reader = ReaderAgent(force_mock=False, sciverse_client=FakeSciverseClient(result))
+
+    papers, _ = reader.read(_plan())
+
+    assert len(papers.papers) == 1
+    assert papers.papers[0].authors == ["Changyuan Zhao", "Dusit Niyato"]
+
+
 def test_extract_json_with_markers_variants() -> None:
     assert extract_json_with_markers('BEGIN_JSON\n{"topic": "T"}\nEND_JSON') == {"topic": "T"}
     assert extract_json_with_markers('Here:\n```json\n{"topic": "T"}\n```') == {"topic": "T"}

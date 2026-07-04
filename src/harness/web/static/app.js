@@ -1,4 +1,4 @@
-const STAGES = ["plan", "read", "synthesize", "write", "verify", "polish"];
+const STAGES = ["plan", "read", "synthesize", "figures", "write", "verify", "polish"];
 
 const form = document.querySelector("#jobForm");
 const topicInput = document.querySelector("#topicInput");

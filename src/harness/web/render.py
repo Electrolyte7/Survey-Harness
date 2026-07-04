@@ -3,10 +3,12 @@ from __future__ import annotations
 import html as html_lib
 import re
 from typing import Any
+from urllib.parse import quote
 
 import markdown as markdown_lib
 
 from src.harness.utils.authors import dedupe_authors
+from src.harness.web.assets import normalize_figure_asset_path
 
 EVIDENCE_COMMENT_RE = re.compile(r"<!--\s*evidence:\s*(.*?)\s*-->", re.IGNORECASE | re.DOTALL)
 HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -24,6 +26,11 @@ H2_RE = re.compile(r"<h2(?P<attrs>[^>]*)>(?P<title>.*?)</h2>", re.DOTALL)
 BLOCKQUOTE_RE = re.compile(r"<blockquote>\s*(?P<body>.*?)</blockquote>", re.DOTALL)
 TAG_RE = re.compile(r"<[^>]+>")
 DEFAULT_OPEN_SECTIONS = {"abstract", "introduction"}
+IMG_TAG_RE = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+SRC_ATTR_RE = re.compile(
+    r"\bsrc\s*=\s*(?P<quote>['\"])(?P<quoted>.*?)(?P=quote)|\bsrc\s*=\s*(?P<bare>[^\s>]+)",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 def build_paper_lookup(papers_payload: Any) -> dict[str, dict[str, Any]]:
@@ -57,6 +64,7 @@ def render_survey_html(
     papers_payload: Any,
     *,
     open_all_sections: bool = True,
+    asset_base_url: str | None = None,
 ) -> str:
     prepared_markdown, evidence_html = _prepare_markdown(markdown_text)
     rendered = markdown_lib.markdown(
@@ -64,6 +72,7 @@ def render_survey_html(
         extensions=["extra", "tables", "fenced_code", "toc"],
         output_format="html5",
     )
+    rendered = _sanitize_image_sources(rendered, asset_base_url=asset_base_url)
     rendered = _restore_evidence_badges(rendered, evidence_html)
     rendered = _link_citations(rendered, build_paper_lookup(papers_payload))
     rendered = _mark_verification_blockquotes(rendered)
@@ -113,6 +122,36 @@ def _restore_evidence_badges(rendered: str, evidence_html: list[str]) -> str:
     for index, badge_html in enumerate(evidence_html):
         rendered = rendered.replace(f"@@SURVEY_EVIDENCE_{index}@@", badge_html)
     return rendered
+
+
+def _sanitize_image_sources(rendered: str, *, asset_base_url: str | None) -> str:
+    def replacement(match: re.Match[str]) -> str:
+        tag = match.group(0)
+        src_match = SRC_ATTR_RE.search(tag)
+        if src_match is None:
+            return ""
+        raw_src = src_match.group("quoted") if src_match.group("quoted") is not None else src_match.group("bare")
+        safe_src = _safe_image_src(html_lib.unescape(raw_src or ""), asset_base_url=asset_base_url)
+        if safe_src is None:
+            return ""
+        return (
+            tag[: src_match.start()]
+            + f'src="{html_lib.escape(safe_src, quote=True)}"'
+            + tag[src_match.end() :]
+        )
+
+    return IMG_TAG_RE.sub(replacement, rendered)
+
+
+def _safe_image_src(src: str, *, asset_base_url: str | None) -> str | None:
+    try:
+        normalized = normalize_figure_asset_path(src)
+    except ValueError:
+        return None
+    if not asset_base_url:
+        return normalized
+    base = asset_base_url if asset_base_url.endswith("/") else f"{asset_base_url}/"
+    return base + quote(normalized, safe="/")
 
 
 def _parse_evidence_ids(raw: str) -> list[str]:

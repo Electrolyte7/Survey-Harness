@@ -97,6 +97,45 @@ def test_basic_markdown_renders_to_html() -> None:
     assert "<p>This is" in rendered
 
 
+def test_markdown_image_renders_to_img() -> None:
+    rendered = render_survey_html(
+        "## Representative Methods\n![Figure 1: demo](figures/demo.png)",
+        _papers_payload(),
+    )
+
+    assert "<img" in rendered
+    assert 'src="figures/demo.png"' in rendered
+
+
+def test_asset_base_url_rewrites_safe_image_src() -> None:
+    rendered = render_survey_html(
+        "## Representative Methods\n![Figure 1: demo](figures/demo.png)",
+        _papers_payload(),
+        asset_base_url="/api/jobs/job-1/assets/",
+    )
+
+    assert 'src="/api/jobs/job-1/assets/figures/demo.png"' in rendered
+
+
+def test_dangerous_image_paths_are_removed() -> None:
+    rendered = render_survey_html(
+        "## Representative Methods\n"
+        "![bad](../secret.png)\n\n"
+        "![bad2](https://evil.example/x.png)\n\n"
+        "![bad3](javascript:alert(1))\n\n"
+        "![bad4](figures/..%2fsecret.png)\n\n"
+        "![good](figures/good.png)",
+        _papers_payload(),
+        asset_base_url="/api/jobs/job-1/assets/",
+    )
+
+    assert "../secret" not in rendered
+    assert "evil.example" not in rendered
+    assert "javascript:" not in rendered
+    assert "..%2fsecret" not in rendered
+    assert 'src="/api/jobs/job-1/assets/figures/good.png"' in rendered
+
+
 def test_h2_sections_are_wrapped_in_details() -> None:
     rendered = render_survey_html(
         "## Introduction\nOpen section.\n\n## Background\nCollapsed section.",

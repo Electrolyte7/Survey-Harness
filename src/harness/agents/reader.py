@@ -6,7 +6,7 @@ from typing import Any
 
 from ..schemas import EvidenceChunk, EvidenceLedger, Paper, PaperCollection, PlanOutput
 from ..skills.adapters.sciverse import SciverseClient
-from ..utils.authors import dedupe_authors
+from ..utils.authors import dedupe_authors, split_author_string
 
 AUTHOR_FIELDS = {"authors", "author", "creator", "creators"}
 YEAR_FIELDS = {"year", "publication_year", "published_year", "date", "published_at", "publication_date"}
@@ -218,7 +218,7 @@ def _as_string_list(value: Any) -> list[str]:
             return dedupe_authors(decoded)
         if _looks_like_numeric_pollution(value):
             return []
-        return dedupe_authors([part.strip() for part in re.split(r";|,\s+(?=[A-Z])", value) if part.strip()])
+        return dedupe_authors(split_author_string(value))
     return []
 
 

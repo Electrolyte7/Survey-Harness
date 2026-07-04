@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 
+from .agents.figures import FigureAgent
 from .agents.polisher import PolisherAgent
 from .agents.planner import PlannerAgent
 from .agents.reader import ReaderAgent
@@ -13,6 +14,7 @@ from .llm.intern_s2 import InternS2Client
 from .llm.mock import MockLLM
 from .schemas import (
     EvidenceLedger,
+    FigureCollection,
     FinalSurvey,
     PaperCollection,
     PlanOutput,
@@ -36,9 +38,14 @@ class HarnessPipeline:
         self.planner = PlannerAgent(llm=self.llm, logger=self.logger)
         self.reader = ReaderAgent(logger=self.logger, force_mock=force_mock)
         self.synthesizer = SynthesizerAgent(llm=self.llm, logger=self.logger, use_llm=use_stage_llm)
+        self.figure_agent = FigureAgent(
+            output_dir=self.settings.output_dir,
+            force_mock=force_mock,
+            logger=self.logger,
+        )
         self.writer = WriterAgent(llm=self.llm, logger=self.logger, use_llm=use_stage_llm)
         self.verifier = VerifierAgent(llm=self.llm, logger=self.logger, use_llm=use_stage_llm)
-        self.polisher = PolisherAgent(logger=self.logger)
+        self.polisher = PolisherAgent(logger=self.logger, output_dir=self.settings.output_dir)
 
     def _build_llm(self, force_mock: bool):
         if force_mock:
@@ -76,6 +83,16 @@ class HarnessPipeline:
         self.logger.info("Saved synthesis output to synthesis.json")
         return synthesis
 
+    def run_figures(self, topic: str) -> FigureCollection:
+        self.logger.info("Starting figures stage for topic: %s", topic)
+        papers, evidence = self._load_or_run_read(topic)
+        synthesis = self._load_or_run_synthesis(topic)
+        self.figure_agent.clear_figures_dir()
+        figures = self.figure_agent.extract_and_select(topic, papers, evidence, synthesis)
+        write_json(self.settings.output_dir / "figures.json", figures.model_dump())
+        self.logger.info("Saved figure output to figures.json")
+        return figures
+
     def run_write(self, topic: str) -> SurveyDraft:
         self.logger.info("Starting write stage for topic: %s", topic)
         self._load_or_run_plan(topic)
@@ -102,9 +119,10 @@ class HarnessPipeline:
         papers = self._load_or_run_read(topic)[0]
         synthesis = self._load_or_run_synthesis(topic)
         report = self._load_or_run_verification(topic)
+        figures = self._load_figures_optional()
         verified_path = self.settings.output_dir / "survey_verified.md"
         verified_markdown = verified_path.read_text(encoding="utf-8")
-        final = self.polisher.polish(topic, verified_markdown, report, synthesis, papers)
+        final = self.polisher.polish(topic, verified_markdown, report, synthesis, papers, figures=figures)
         (self.settings.output_dir / "final_survey.md").write_text(final.markdown, encoding="utf-8")
         write_json(self.settings.output_dir / "final_survey.json", final.model_dump())
         self.logger.info("Saved final outputs to final_survey.md and final_survey.json")
@@ -114,6 +132,7 @@ class HarnessPipeline:
         self.run_plan(topic)
         self.run_read(topic)
         self.run_synthesize(topic)
+        self.run_figures(topic)
         self.run_write(topic)
         self.run_verify(topic)
         return self.run_polish(topic)
@@ -142,6 +161,24 @@ class HarnessPipeline:
             self.logger.info("synthesis.json missing; running synthesize stage.")
             return self.run_synthesize(topic)
         return SynthesisOutput.model_validate(read_json(path))
+
+    def _load_or_run_figures(self, topic: str) -> FigureCollection:
+        path = self.settings.output_dir / "figures.json"
+        if not path.exists():
+            self.logger.info("figures.json missing; running figures stage.")
+            return self.run_figures(topic)
+        return FigureCollection.model_validate(read_json(path))
+
+    def _load_figures_optional(self) -> FigureCollection | None:
+        path = self.settings.output_dir / "figures.json"
+        if not path.exists():
+            self.logger.warning("figures.json missing; skipping figure insertion.")
+            return None
+        try:
+            return FigureCollection.model_validate(read_json(path))
+        except Exception as exc:
+            self.logger.warning("Could not load figures.json; skipping figure insertion: %s", exc)
+            return None
 
     def _load_or_run_draft(self, topic: str) -> SurveyDraft:
         path = self.settings.output_dir / "survey_draft.json"
