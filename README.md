@@ -105,7 +105,8 @@ Open:
 http://127.0.0.1:8000
 ```
 
-For a deterministic demo, keep mock mode enabled in the UI.
+By default the UI runs the configured live APIs. Enable `Use mock data` in the
+UI only when you want a deterministic local demo.
 
 Backend PDF generation is optional. The Web UI starts without WeasyPrint, and
 the PDF button falls back to browser print/save-as-PDF when the backend PDF

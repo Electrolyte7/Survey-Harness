@@ -24,7 +24,7 @@ templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 
 class JobCreateRequest(BaseModel):
     topic: str
-    mock: bool = True
+    mock: bool = False
 
 
 @app.get("/", response_class=HTMLResponse)
