@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import json
 import logging
 import re
+from typing import Any
 
-from ..schemas import EvidenceLedger, PaperCollection, VerificationIssue, VerificationReport
+from .planner import extract_json
+from ..schemas import ClaimCheck, EvidenceLedger, PaperCollection, VerificationIssue, VerificationReport
 
 EVIDENCE_RE = re.compile(r"<!--\s*evidence:\s*([^>]+?)\s*-->", re.IGNORECASE)
 CITATION_LABEL_RE = re.compile(r"\[P(\d+)\]")
@@ -12,8 +15,10 @@ REFERENCES_RE = re.compile(r"^## References\s*$", re.MULTILINE)
 
 
 class VerifierAgent:
-    def __init__(self, logger: logging.Logger | None = None) -> None:
+    def __init__(self, llm: Any | None = None, logger: logging.Logger | None = None, use_llm: bool = False) -> None:
+        self.llm = llm
         self.logger = logger or logging.getLogger(__name__)
+        self.use_llm = use_llm
 
     def verify(
         self,
@@ -96,15 +101,52 @@ class VerifierAgent:
             )
 
         valid_used_evidence = [eid for eid in used_evidence_ids if eid in valid_evidence_ids]
-        unsupported_claims = len(invalid_evidence) + len(invented_labels) + len(invented_author_year) + len(weak_sections)
+        claim_candidates = _extract_claim_candidates(markdown, evidence)
+        claim_checks = _rule_claim_checks(claim_candidates, valid_evidence_ids)
+        if self.use_llm and self.llm is not None and claim_candidates:
+            try:
+                claim_checks = _semantic_claim_checks(self.llm, topic, claim_candidates, evidence)
+            except Exception as exc:
+                self.logger.warning("LLM claim verification failed; using rule claim checks: %s", exc)
+
+        for check in claim_checks:
+            if check.status == "unsupported":
+                issues.append(
+                    VerificationIssue(
+                        issue_type="unsupported_claim",
+                        severity="high",
+                        message=f"Claim is unsupported: {check.claim}",
+                        suggestion=check.suggestion or "Revise the claim or attach stronger evidence.",
+                    )
+                )
+            elif check.status == "weakly_supported":
+                issues.append(
+                    VerificationIssue(
+                        issue_type="weak_claim_support",
+                        severity="medium",
+                        message=f"Claim is weakly supported: {check.claim}",
+                        suggestion=check.suggestion or "Add more direct evidence or narrow the claim.",
+                    )
+                )
+
+        supported_claim_count = sum(1 for check in claim_checks if check.status == "supported")
+        unsupported_claim_count = sum(1 for check in claim_checks if check.status in {"weakly_supported", "unsupported"})
+        unsupported_claims = (
+            len(invalid_evidence)
+            + len(invented_labels)
+            + len(invented_author_year)
+            + len(weak_sections)
+            + unsupported_claim_count
+        )
         report = VerificationReport(
             topic=topic,
             passed=unsupported_claims == 0 and not missing_references,
             issues=issues,
-            supported_claims=len(valid_used_evidence),
+            supported_claims=supported_claim_count or len(valid_used_evidence),
             unsupported_claims=unsupported_claims,
             missing_references=missing_references,
             invented_references=sorted(invented_labels + invented_author_year),
+            claim_checks=claim_checks,
         )
         return report, _verified_markdown(markdown, report)
 
@@ -173,10 +215,16 @@ def _split_sections(markdown: str) -> dict[str, str]:
 
 def _verified_markdown(markdown: str, report: VerificationReport) -> str:
     status = "passed" if report.passed else "issues found"
+    supported = sum(1 for check in report.claim_checks if check.status == "supported")
+    weak = sum(1 for check in report.claim_checks if check.status == "weakly_supported")
+    unsupported = sum(1 for check in report.claim_checks if check.status == "unsupported")
     lines = [
         "> Verification summary",
         f"> Status: {status}",
-        f"> Supported evidence markers: {report.supported_claims}",
+        f"> Checked claims: {len(report.claim_checks)}",
+        f"> Supported: {supported}",
+        f"> Weakly supported: {weak}",
+        f"> Unsupported: {unsupported}",
         f"> Issues: {len(report.issues)}",
         "",
     ]
@@ -187,3 +235,137 @@ def _verified_markdown(markdown: str, report: VerificationReport) -> str:
             lines.append(f"- **{issue.severity}** `{issue.issue_type}`{location}: {issue.message}")
         lines.append("")
     return "\n".join(lines) + markdown
+
+
+def _extract_claim_candidates(markdown: str, evidence: EvidenceLedger, limit: int = 12) -> list[dict[str, Any]]:
+    evidence_by_id = {item.evidence_id: item.text for item in evidence.evidence}
+    body = _body_without_references(markdown)
+    body = re.sub(r"```.*?```", "", body, flags=re.DOTALL)
+    candidates: list[dict[str, Any]] = []
+    for paragraph in re.split(r"\n\s*\n", body):
+        paragraph = paragraph.strip()
+        if not paragraph:
+            continue
+        paragraph_lines = [
+            line
+            for line in paragraph.splitlines()
+            if not line.lstrip().startswith(("#", "|", ">"))
+        ]
+        paragraph = "\n".join(paragraph_lines).strip()
+        if not paragraph:
+            continue
+        clean_claim = EVIDENCE_RE.sub("", paragraph).strip()
+        clean_claim = re.sub(r"\s+", " ", clean_claim)
+        if len(clean_claim) < 30:
+            continue
+        evidence_ids = _extract_evidence_ids(paragraph)
+        candidates.append(
+            {
+                "claim": clean_claim[:900],
+                "evidence_ids": evidence_ids,
+                "evidence_texts": [
+                    {
+                        "evidence_id": evidence_id,
+                        "text": _truncate(evidence_by_id.get(evidence_id, ""), 700),
+                    }
+                    for evidence_id in evidence_ids
+                    if evidence_id in evidence_by_id
+                ],
+            }
+        )
+        if len(candidates) >= limit:
+            break
+    with_markers = [item for item in candidates if item["evidence_ids"]]
+    without_markers = [item for item in candidates if not item["evidence_ids"]]
+    return (with_markers + without_markers)[:limit]
+
+
+def _rule_claim_checks(candidates: list[dict[str, Any]], valid_evidence_ids: set[str]) -> list[ClaimCheck]:
+    checks: list[ClaimCheck] = []
+    for item in candidates:
+        ids = [evidence_id for evidence_id in item["evidence_ids"] if evidence_id in valid_evidence_ids]
+        if ids:
+            checks.append(
+                ClaimCheck(
+                    claim=item["claim"],
+                    status="supported",
+                    evidence_ids=ids,
+                    reason="The paragraph includes valid evidence markers.",
+                )
+            )
+        else:
+            checks.append(
+                ClaimCheck(
+                    claim=item["claim"],
+                    status="weakly_supported",
+                    evidence_ids=[],
+                    reason="No valid evidence marker is attached to this claim.",
+                    suggestion="Attach evidence ids that directly support the paragraph.",
+                )
+            )
+    return checks
+
+
+def _semantic_claim_checks(
+    llm: Any,
+    topic: str,
+    candidates: list[dict[str, Any]],
+    evidence: EvidenceLedger,
+) -> list[ClaimCheck]:
+    valid_evidence_ids = {item.evidence_id for item in evidence.evidence}
+    prompt = (
+        "You are verifying whether academic survey claims are supported by their attached evidence.\n"
+        "Use ONLY the provided evidence texts. Do not add new citations or paper IDs.\n"
+        "For each claim, return status as one of: supported, weakly_supported, unsupported.\n"
+        "Return a strict JSON object with key claim_checks. No markdown.\n\n"
+        f"TOPIC: {topic}\n"
+        f"CLAIMS:\n{json.dumps(candidates, ensure_ascii=False, indent=2)}"
+    )
+    data = extract_json(_call_llm(llm, prompt, max_tokens=1800))
+    raw_checks = data.get("claim_checks")
+    if not isinstance(raw_checks, list):
+        raise ValueError("LLM verifier output missing claim_checks list.")
+    checks: list[ClaimCheck] = []
+    for idx, raw in enumerate(raw_checks[: len(candidates)]):
+        if not isinstance(raw, dict):
+            continue
+        status = raw.get("status")
+        if status not in {"supported", "weakly_supported", "unsupported"}:
+            status = "weakly_supported"
+        candidate = candidates[idx]
+        evidence_ids = [
+            evidence_id
+            for evidence_id in raw.get("evidence_ids", candidate.get("evidence_ids", []))
+            if evidence_id in valid_evidence_ids
+        ]
+        checks.append(
+            ClaimCheck(
+                claim=str(raw.get("claim") or candidate["claim"]),
+                status=status,
+                evidence_ids=list(dict.fromkeys(evidence_ids)),
+                reason=str(raw.get("reason") or ""),
+                suggestion=raw.get("suggestion") if isinstance(raw.get("suggestion"), str) else None,
+            )
+        )
+    if not checks:
+        raise ValueError("LLM verifier returned no usable claim checks.")
+    return checks
+
+
+def _truncate(value: str, limit: int) -> str:
+    value = " ".join((value or "").split())
+    return value if len(value) <= limit else value[: limit - 3].rstrip() + "..."
+
+
+def _call_llm(llm: Any, prompt: str, max_tokens: int) -> str:
+    if hasattr(llm, "complete"):
+        response = llm.complete(
+            messages=[
+                {"role": "system", "content": "You verify claim support and return strict JSON."},
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0.0,
+            max_tokens=max_tokens,
+        )
+        return response.content
+    return llm.chat(prompt)

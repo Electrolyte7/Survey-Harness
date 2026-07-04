@@ -32,11 +32,12 @@ class HarnessPipeline:
         self.logger = setup_logger(self.settings.log_dir / "run.log")
         self.force_mock = force_mock
         self.llm = self._build_llm(force_mock=force_mock)
+        use_stage_llm = not force_mock and not isinstance(self.llm, MockLLM)
         self.planner = PlannerAgent(llm=self.llm, logger=self.logger)
         self.reader = ReaderAgent(logger=self.logger, force_mock=force_mock)
-        self.synthesizer = SynthesizerAgent(logger=self.logger)
-        self.writer = WriterAgent(logger=self.logger)
-        self.verifier = VerifierAgent(logger=self.logger)
+        self.synthesizer = SynthesizerAgent(llm=self.llm, logger=self.logger, use_llm=use_stage_llm)
+        self.writer = WriterAgent(llm=self.llm, logger=self.logger, use_llm=use_stage_llm)
+        self.verifier = VerifierAgent(llm=self.llm, logger=self.logger, use_llm=use_stage_llm)
         self.polisher = PolisherAgent(logger=self.logger)
 
     def _build_llm(self, force_mock: bool):

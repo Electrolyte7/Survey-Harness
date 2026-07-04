@@ -92,6 +92,36 @@ python run_pipeline.py --topic "World Models" --stage all --mock
 python run_pipeline.py --topic "World Models" --stage plan
 ```
 
+You can also run the live-enhanced full pipeline when API keys are configured:
+
+```bash
+python run_pipeline.py --topic "reasoning" --stage all
+```
+
+## Quality Upgrades
+
+The full pipeline keeps the deterministic mock path stable while adding
+best-effort live quality improvements:
+
+- Stage 2 `read` has broader Sciverse metadata extraction for authors, years,
+  venues, abstracts, URLs, and DOIs. It keeps raw Sciverse items in metadata for
+  debugging and deduplicates papers by DOI, normalized title, and URL.
+- Stage 3 `synthesize` can call Intern-S2 in non-mock runs to build a stronger
+  taxonomy, method comparison, open challenges, and section plan from packed
+  evidence.
+- Stage 4 `write` can call Intern-S2 in non-mock runs to draft more natural
+  Markdown from the synthesis, reference map, and evidence snippets.
+- Stage 5 `verify` can call Intern-S2 in non-mock runs for evidence-aware
+  claim support checks: `supported`, `weakly_supported`, or `unsupported`.
+- Mock mode never depends on real API keys:
+
+```bash
+python run_pipeline.py --topic "World Models" --stage all --mock
+```
+
+If Intern-S2 or Sciverse is unavailable, the pipeline logs a warning and falls
+back to the deterministic local path instead of crashing.
+
 ## Intern-S2 Backend
 
 `src/harness/llm/intern_s2.py` exposes:

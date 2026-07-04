@@ -92,6 +92,14 @@ class VerificationIssue(BaseModel):
     suggestion: str | None = None
 
 
+class ClaimCheck(BaseModel):
+    claim: str
+    status: str
+    evidence_ids: list[str] = Field(default_factory=list)
+    reason: str = ""
+    suggestion: str | None = None
+
+
 class VerificationReport(BaseModel):
     topic: str
     passed: bool
@@ -100,6 +108,7 @@ class VerificationReport(BaseModel):
     unsupported_claims: int = 0
     missing_references: list[str] = Field(default_factory=list)
     invented_references: list[str] = Field(default_factory=list)
+    claim_checks: list[ClaimCheck] = Field(default_factory=list)
 
 
 class FinalSurvey(BaseModel):
