@@ -76,7 +76,7 @@ def test_h2_sections_are_wrapped_in_details() -> None:
 
     assert '<details class="survey-section" open>' in rendered
     assert "<summary>Introduction</summary>" in rendered
-    assert '<details class="survey-section">' in rendered
+    assert rendered.count('<details class="survey-section" open>') == 2
     assert "<summary>Background</summary>" in rendered
 
 

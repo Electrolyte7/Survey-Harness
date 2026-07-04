@@ -98,8 +98,13 @@ def test_polish_mock_generates_final_survey(tmp_path: Path) -> None:
     final = pipeline.run_polish("World Models")
 
     assert isinstance(final, FinalSurvey)
-    assert "## Method Comparison Table" in final.markdown
-    assert "```mermaid" in final.markdown
+    assert "## Pipeline Overview" not in final.markdown
+    assert "```mermaid" not in final.markdown
+    assert final.markdown.startswith("# World Models: A Survey")
+    assert final.markdown.index("# World Models: A Survey") < final.markdown.index("## Abstract")
+    assert final.markdown.index("## Method Comparison") < final.markdown.index("### Method Comparison Table")
+    assert final.markdown.index("### Method Comparison Table") < final.markdown.index("## Challenges and Future Directions")
+    assert final.markdown.index("## Appendix") < final.markdown.index("### Taxonomy Table")
     assert (tmp_path / "outputs" / "final_survey.md").exists()
     assert (tmp_path / "outputs" / "final_survey.json").exists()
 

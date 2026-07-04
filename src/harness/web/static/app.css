@@ -348,16 +348,16 @@ textarea:focus {
 }
 
 .survey-result h1 {
-  margin: 18px 0 20px;
-  padding-bottom: 12px;
+  margin: 18px 0 24px;
+  padding-bottom: 14px;
   border-bottom: 1px solid var(--line);
-  font-size: clamp(1.8rem, 3vw, 2.4rem);
-  font-weight: 760;
+  font-size: clamp(2.05rem, 3.5vw, 2.8rem);
+  font-weight: 780;
 }
 
 .survey-result h3 {
-  margin: 24px 0 8px;
-  font-size: 1.05rem;
+  margin: 22px 0 8px;
+  font-size: 0.98rem;
   font-weight: 700;
 }
 
@@ -371,11 +371,11 @@ textarea:focus {
 }
 
 .survey-section > summary {
-  padding: 16px 0;
+  padding: 18px 0 14px;
   color: #111827;
   font-family: var(--sans);
-  font-size: 1.06rem;
-  font-weight: 720;
+  font-size: 1.22rem;
+  font-weight: 760;
   list-style: none;
   cursor: pointer;
   user-select: none;
@@ -399,7 +399,7 @@ textarea:focus {
 }
 
 .section-body {
-  padding: 0 0 18px 22px;
+  padding: 0 0 20px 20px;
 }
 
 .citation {

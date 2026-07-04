@@ -21,7 +21,7 @@ CITATION_RE = re.compile(r"\[P([1-9]\d*)\]")
 H2_RE = re.compile(r"<h2(?P<attrs>[^>]*)>(?P<title>.*?)</h2>", re.DOTALL)
 BLOCKQUOTE_RE = re.compile(r"<blockquote>\s*(?P<body>.*?)</blockquote>", re.DOTALL)
 TAG_RE = re.compile(r"<[^>]+>")
-DEFAULT_OPEN_SECTIONS = {"abstract", "introduction", "pipeline overview"}
+DEFAULT_OPEN_SECTIONS = {"abstract", "introduction"}
 
 
 def build_paper_lookup(papers_payload: Any) -> dict[str, dict[str, Any]]:
@@ -54,7 +54,7 @@ def render_survey_html(
     markdown_text: str,
     papers_payload: Any,
     *,
-    open_all_sections: bool = False,
+    open_all_sections: bool = True,
 ) -> str:
     prepared_markdown, evidence_html = _prepare_markdown(markdown_text)
     rendered = markdown_lib.markdown(

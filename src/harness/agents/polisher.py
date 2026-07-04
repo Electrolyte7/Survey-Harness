@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from ..schemas import FinalSurvey, PaperCollection, SynthesisOutput, VerificationReport
+
+TITLE_RE = re.compile(r"^#\s+.+$", re.MULTILINE)
+VERIFICATION_ISSUES_RE = re.compile(r"^##\s+Verification Issues\s*$", re.MULTILINE)
+METHOD_COMPARISON_RE = re.compile(r"^##\s+Method Comparison\s*$", re.MULTILINE)
 
 
 class PolisherAgent:
@@ -27,33 +32,21 @@ class PolisherAgent:
                 "> Warning: high-severity verification issues were found; review before publication."
             )
 
-        markdown = "\n".join(
-            header
-            + [
-                "",
-                "## Pipeline Overview",
-                "",
-                "```mermaid",
-                "flowchart LR",
-                "    A[Plan] --> B[Read]",
-                "    B --> C[Synthesize]",
-                "    C --> D[Write]",
-                "    D --> E[Verify]",
-                "    E --> F[Polish]",
-                "```",
-                "",
-                "## Taxonomy Table",
-                "",
-                _taxonomy_table(synthesis),
-                "",
-                "## Method Comparison Table",
-                "",
-                _method_table(synthesis),
-                "",
-                verified_markdown.strip(),
-                "",
+        verification_summary, survey_markdown, verification_issues = _split_verified_markdown(verified_markdown)
+        survey_markdown = _insert_method_table(survey_markdown, synthesis)
+        title, survey_body = _split_survey_title(survey_markdown)
+        appendix = _appendix_markdown(synthesis, verification_issues)
+        markdown = "\n\n".join(
+            part
+            for part in [
+                title,
+                "\n".join(header),
+                verification_summary,
+                survey_body,
+                appendix,
             ]
-        )
+            if part
+        ).rstrip() + "\n"
         return FinalSurvey(
             topic=topic,
             markdown=markdown,
@@ -66,6 +59,60 @@ class PolisherAgent:
                 "final_markdown": "outputs/final_survey.md",
             },
         )
+
+
+def _split_verified_markdown(verified_markdown: str) -> tuple[str, str, str]:
+    markdown = verified_markdown.strip()
+    title_match = TITLE_RE.search(markdown)
+    if title_match is None:
+        return "", markdown, ""
+
+    prelude = markdown[: title_match.start()].strip()
+    survey_markdown = markdown[title_match.start() :].strip()
+    issues_match = VERIFICATION_ISSUES_RE.search(prelude)
+    if issues_match is None:
+        return prelude, survey_markdown, ""
+
+    verification_summary = prelude[: issues_match.start()].strip()
+    verification_issues = prelude[issues_match.start() :].strip()
+    verification_issues = VERIFICATION_ISSUES_RE.sub("### Verification Issues", verification_issues, count=1)
+    return verification_summary, survey_markdown, verification_issues
+
+
+def _split_survey_title(survey_markdown: str) -> tuple[str, str]:
+    match = TITLE_RE.search(survey_markdown)
+    if match is None:
+        return "", survey_markdown.strip()
+    title = match.group(0).strip()
+    body = (survey_markdown[: match.start()] + survey_markdown[match.end() :]).strip()
+    return title, body
+
+
+def _insert_method_table(survey_markdown: str, synthesis: SynthesisOutput) -> str:
+    match = METHOD_COMPARISON_RE.search(survey_markdown)
+    method_table = "### Method Comparison Table\n\n" + _method_table(synthesis)
+    if match is None:
+        return survey_markdown.rstrip() + "\n\n## Method Comparison\n\n" + method_table
+    return (
+        survey_markdown[: match.end()].rstrip()
+        + "\n\n"
+        + method_table
+        + "\n\n"
+        + survey_markdown[match.end() :].lstrip()
+    )
+
+
+def _appendix_markdown(synthesis: SynthesisOutput, verification_issues: str) -> str:
+    parts = [
+        "## Appendix",
+        "",
+        "### Taxonomy Table",
+        "",
+        _taxonomy_table(synthesis),
+    ]
+    if verification_issues:
+        parts.extend(["", verification_issues])
+    return "\n".join(parts)
 
 
 def _taxonomy_table(synthesis: SynthesisOutput) -> str:
