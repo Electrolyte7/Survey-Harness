@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 import re
 import time
@@ -169,6 +170,46 @@ def build_image_generation_tools(client: ResearchImageClient | None = None) -> l
                         "type": "string",
                         "description": "Intended figure caption or caption draft.",
                     },
+                    "visual_goal": {
+                        "type": "string",
+                        "description": "Communication goal for the figure, such as explaining evidence flow, comparing methods, or surfacing gaps.",
+                    },
+                    "audience": {
+                        "type": "string",
+                        "description": "Intended reader context, such as survey readers, paper reviewers, presentation audience, or domain experts.",
+                    },
+                    "evidence_ids": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Evidence card IDs, paper IDs, or source anchors that must be preserved in the figure text when supplied.",
+                    },
+                    "panel_plan": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Lightweight panel-by-panel plan for multi-panel figures, e.g. Panel A/B/C roles.",
+                    },
+                    "layout": {
+                        "type": "string",
+                        "description": "Desired layout, such as single-panel, two-column matrix, horizontal flow, timeline, or landscape multi-panel.",
+                    },
+                    "must_include": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Concepts, labels, relationships, or visual elements that should appear if feasible.",
+                    },
+                    "must_not_include": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Elements to avoid, especially invented citations, fake metrics, unsupplied paper names, or misleading visual encodings.",
+                    },
+                    "caption_style": {
+                        "type": "string",
+                        "description": "Caption treatment to design for, such as concise journal caption, panel-letter caption, or presentation title.",
+                    },
+                    "figure_spec": {
+                        "type": "object",
+                        "description": "Optional compact structured planning spec with panels, orientation, color roles, label rules, or visual hierarchy.",
+                    },
                     "constraints": {
                         "type": "array",
                         "items": {"type": "string"},
@@ -214,11 +255,23 @@ def _research_prompt(arguments: dict[str, Any]) -> str:
         f"Style: {style}.",
         "Use a professional journal-article aesthetic: clean hierarchy, aligned layout, legible labels, neutral colors, and no decorative clutter.",
         "Do not fabricate citations, author names, benchmark numbers, or model names unless they are explicitly provided.",
+        "Use only user-provided concepts, evidence anchors, labels, and constraints for factual details.",
+        "If precise evidence is missing, create a conceptual schematic instead of inventing data.",
         f"Figure request: {arguments['prompt']}.",
     ]
     optional_fields = [
         ("Survey topic", arguments.get("survey_topic")),
         ("Paper context", arguments.get("paper_context")),
+        ("Figure planning spec", _planning_summary(arguments)),
+        ("Visual goal", arguments.get("visual_goal")),
+        ("Audience", arguments.get("audience")),
+        ("Evidence ids to preserve", _join_list(arguments.get("evidence_ids"))),
+        ("Panel plan", _join_list(arguments.get("panel_plan"))),
+        ("Layout", arguments.get("layout")),
+        ("Must include", _join_list(arguments.get("must_include"))),
+        ("Must not include", _join_list(arguments.get("must_not_include"))),
+        ("Caption style", arguments.get("caption_style")),
+        ("Figure spec", _format_spec(arguments.get("figure_spec"))),
         ("Key findings", _join_list(arguments.get("key_findings"))),
         ("Taxonomy nodes", _join_list(arguments.get("taxonomy_nodes"))),
         ("Caption intent", arguments.get("caption")),
@@ -252,6 +305,34 @@ def _join_list(value: Any) -> str:
         return ""
     if isinstance(value, list):
         return ", ".join(str(item) for item in value if str(item).strip())
+    return str(value)
+
+
+def _planning_summary(arguments: dict[str, Any]) -> str:
+    planning_keys = {
+        "visual_goal",
+        "audience",
+        "evidence_ids",
+        "panel_plan",
+        "layout",
+        "must_include",
+        "must_not_include",
+        "caption_style",
+        "figure_spec",
+    }
+    if not any(arguments.get(key) for key in planning_keys):
+        return ""
+    return (
+        "Use the following lightweight plan to choose composition before rendering. "
+        "Prefer taxonomy, timeline, gap-map, pipeline, or comparison-matrix layouts when they fit the evidence."
+    )
+
+
+def _format_spec(value: Any) -> str:
+    if not value:
+        return ""
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True)
     return str(value)
 
 

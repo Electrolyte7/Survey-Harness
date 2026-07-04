@@ -121,6 +121,66 @@ def test_generate_research_figure_renders_survey_specific_prompt(tmp_path: Path)
     assert "do not invent model names" in rendered_prompt
 
 
+def test_generate_research_figure_renders_lightweight_planning_spec(tmp_path: Path) -> None:
+    image_bytes = b"fake-png"
+    session = FakeSession(
+        FakeResponse(
+            200,
+            {
+                "output": [
+                    {
+                        "type": "image_generation_call",
+                        "result": base64.b64encode(image_bytes).decode("ascii"),
+                    }
+                ]
+            },
+        )
+    )
+    client = ResearchImageClient(
+        api_base_url="https://agiapi.cloud",
+        api_key="unit-test-key",
+        output_dir=tmp_path,
+        session=session,
+    )
+
+    result = client.generate_research_figure(
+        {
+            "prompt": "Design a figure for retrieval-augmented survey agents.",
+            "visual_goal": "Show how evidence moves from search results into verified synthesis.",
+            "audience": "survey readers and paper reviewers",
+            "evidence_ids": ["E12", "E19", "E31"],
+            "panel_plan": [
+                "Panel A: retrieval and screening funnel",
+                "Panel B: evidence card extraction",
+                "Panel C: synthesis with gap map",
+            ],
+            "layout": "three-panel horizontal flow",
+            "must_include": ["evidence ids", "audit trail", "gap synthesis"],
+            "must_not_include": ["fabricated citation counts", "fake paper titles"],
+            "caption_style": "concise journal caption with panel letters",
+            "figure_spec": {
+                "panels": 3,
+                "orientation": "landscape",
+                "color_roles": ["inputs", "evidence", "synthesis"],
+            },
+        }
+    )
+
+    assert result["ok"] is True
+    rendered_prompt = session.calls[0]["json"]["input"]
+    assert "Figure planning spec" in rendered_prompt
+    assert "Visual goal: Show how evidence moves from search results into verified synthesis." in rendered_prompt
+    assert "Audience: survey readers and paper reviewers." in rendered_prompt
+    assert "Evidence ids to preserve: E12, E19, E31." in rendered_prompt
+    assert "Panel A: retrieval and screening funnel" in rendered_prompt
+    assert "Layout: three-panel horizontal flow." in rendered_prompt
+    assert "Must include: evidence ids, audit trail, gap synthesis." in rendered_prompt
+    assert "Must not include: fabricated citation counts, fake paper titles." in rendered_prompt
+    assert "Caption style: concise journal caption with panel letters." in rendered_prompt
+    assert '"orientation": "landscape"' in rendered_prompt
+    assert "If precise evidence is missing, create a conceptual schematic instead of inventing data." in rendered_prompt
+
+
 def test_build_image_generation_tools_registers_research_tool() -> None:
     tools = build_image_generation_tools(
         ResearchImageClient(
@@ -139,3 +199,12 @@ def test_build_image_generation_tools_registers_research_tool() -> None:
     assert "key_findings" in properties
     assert "taxonomy_nodes" in properties
     assert "caption" in properties
+    assert "visual_goal" in properties
+    assert "audience" in properties
+    assert "evidence_ids" in properties
+    assert "panel_plan" in properties
+    assert "layout" in properties
+    assert "must_include" in properties
+    assert "must_not_include" in properties
+    assert "caption_style" in properties
+    assert "figure_spec" in properties
