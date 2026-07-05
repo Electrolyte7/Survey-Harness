@@ -24,66 +24,63 @@ _STATUS_META = {
 }
 
 _CSS = """
-:root{--bg:#fbfbfd;--fg:#1a1a2e;--muted:#6b7280;--card:#fff;--line:#e5e7eb;--accent:#4f46e5;
---ok:#059669;--okbg:#ecfdf5;--partial:#b45309;--partialbg:#fffbeb;--bad:#dc2626;--badbg:#fef2f2;}
-@media(prefers-color-scheme:dark){:root{--bg:#0f1117;--fg:#e5e7eb;--muted:#9ca3af;--card:#171923;
---line:#2a2f3a;--accent:#818cf8;--okbg:#052e22;--partialbg:#2a2008;--badbg:#2a1010;}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);
-font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
-.wrap{max-width:900px;margin:0 auto;padding:32px 20px 120px}
-h1{font-size:30px;line-height:1.2;margin:0 0 6px}h2{font-size:22px;margin:38px 0 12px;
-padding-bottom:6px;border-bottom:2px solid var(--line)}h3{font-size:17px;margin:18px 0 6px}
-.subtitle{color:var(--muted);font-size:18px;margin:0 0 18px}
-.meta{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px}
-.stat b{font-size:20px;display:block}.stat span{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin:14px 0}
-.chips{display:flex;flex-wrap:wrap;gap:8px}
-.pill{border-radius:999px;padding:3px 11px;font-size:13px;font-weight:600;border:1px solid transparent}
-.pill.ok{color:var(--ok);background:var(--okbg)}.pill.partial{color:var(--partial);background:var(--partialbg)}
-.pill.bad{color:var(--bad);background:var(--badbg)}.pill.na{color:var(--muted);background:transparent;border-color:var(--line)}
-.claim{margin:2px 0;padding:2px 0}
-.claim.na{color:var(--muted);font-style:italic}
-.claim.partial .sentence{background:var(--partialbg);box-shadow:inset 0 -2px 0 var(--partial)}
-.claim.bad .sentence{background:var(--badbg);box-shadow:inset 0 -2px 0 var(--bad)}
-/* Survey body: sentence-level claims flow together as a coherent paragraph. */
-.body{margin:8px 0 22px;line-height:1.9;text-align:justify}
-.body .claim{margin:0;padding:0}
-.body .verdict{margin:0 6px 0 2px}
-/* Transition/framing sentences read as normal prose inline (not muted italic),
-   so only genuinely problematic sentences stand out. */
-.body .claim.na{color:inherit;font-style:normal}
-.cite{color:var(--accent);cursor:pointer;font-weight:700;font-size:.72em;vertical-align:super;
-padding:0 2px;user-select:none}.cite:hover{text-decoration:underline}
-.verdict{font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:6px;cursor:help;white-space:nowrap}
-.verdict.ok{color:var(--ok);background:var(--okbg)}.verdict.partial{color:var(--partial);background:var(--partialbg)}
-.verdict.bad{color:var(--bad);background:var(--badbg)}
-table{border-collapse:collapse;width:100%;font-size:14px;display:block;overflow-x:auto}
-th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
-th{background:var(--card)}
-ol.timeline{list-style:none;padding-left:0}ol.timeline li{border-left:2px solid var(--line);
-padding:0 0 14px 18px;position:relative;margin-left:6px}
-ol.timeline li:before{content:"";position:absolute;left:-7px;top:4px;width:12px;height:12px;
-border-radius:50%;background:var(--accent)}
-.year{font-weight:700;color:var(--accent);margin-right:8px}
-ul.tax,ul.tax ul{list-style:none;padding-left:18px}ul.tax>li{margin:6px 0}
-.count{color:var(--muted);font-size:13px}
-.paper-chip{display:inline-block;font-size:12px;background:var(--bg);border:1px solid var(--line);
-border-radius:6px;padding:1px 7px;margin:2px 3px 0 0;color:var(--muted)}
-details{border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:8px 0;background:var(--card)}
-summary{cursor:pointer;font-weight:600}
-.field{margin:4px 0}.field b{color:var(--muted);font-weight:600}
-.insuff{color:var(--partial);font-size:13px;margin-top:6px}
-.prov{color:var(--muted);font-size:12px}
-#drawer{position:fixed;top:0;right:0;height:100%;width:min(420px,92vw);background:var(--card);
-border-left:1px solid var(--line);box-shadow:-8px 0 24px rgba(0,0,0,.15);transform:translateX(102%);
-transition:transform .2s ease;padding:22px;overflow-y:auto;z-index:50}
+:root{--paper:#fcfbf8;--ink:#1b1a17;--muted:#6f6a60;--line:#e6e0d3;--accent:#1f5fa8;
+--ok:#2f7d55;--okbg:#eef4ef;--warn:#9a6a1c;--warnbg:#f6f0e4;--bad:#b23b32;--badbg:#f8ece9;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:19px/1.72 Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif;
+-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.wrap{max-width:768px;margin:0 auto;padding:76px 28px 150px}
+h1{font:600 41px/1.14 "Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,Charter,serif;letter-spacing:-0.012em;margin:0 0 12px;text-wrap:balance}
+.subtitle{font:italic 400 20px/1.5 "Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,Charter,serif;color:var(--muted);margin:0 0 30px}
+h2{font:600 14px/1.3 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:0.16em;text-transform:uppercase;color:var(--accent);
+margin:60px 0 18px;padding-bottom:9px;border-bottom:1px solid var(--line)}
+h3{font:600 23px/1.3 "Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,Charter,serif;margin:32px 0 8px;letter-spacing:-0.01em}
+p{text-wrap:pretty}
+.meta{display:flex;flex-wrap:wrap;margin:24px 0 6px;border-top:1.5px solid var(--ink);border-bottom:1px solid var(--line)}
+.stat{padding:14px 26px 14px 0;margin-right:0}
+.stat b{font:600 27px/1 "Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,Charter,serif;display:block}
+.stat span{font:500 10.5px/1.5 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:0.11em;text-transform:uppercase;color:var(--muted)}
+.panel{margin:14px 0}
+.chips{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0}
+.pill{font:600 12.5px/1 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;padding:6px 12px;border-radius:2px;background:transparent;border:1px solid var(--line);color:var(--muted)}
+.pill.ok{color:var(--ok);border-color:#cfe2d5}.pill.partial{color:var(--warn);border-color:#ead9bd}
+.pill.bad{color:var(--bad);border-color:#eecdc7}
+.claim{margin:0}
+.body{margin:10px 0 24px;line-height:1.82;text-align:justify;hyphens:auto}
+.body .claim{margin:0}.body .claim.na{color:inherit;font-style:normal}
+.claim.partial .sentence{background:var(--warnbg);box-shadow:inset 0 -0.4em 0 var(--warnbg)}
+.claim.bad .sentence{background:var(--badbg)}
+.cite{font:600 0.68em/1 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;color:var(--accent);vertical-align:super;cursor:pointer;padding:0 1px}
+.cite:hover{text-decoration:underline}
+.verdict{font:600 10px/1 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:0.08em;text-transform:uppercase;padding:1px 6px;margin-left:7px;
+border-radius:2px;cursor:help;white-space:nowrap}
+.verdict.ok{color:var(--ok)}.verdict.partial{color:var(--warn);background:var(--warnbg)}.verdict.bad{color:var(--bad);background:var(--badbg)}
+ol.timeline{list-style:none;padding-left:2px;margin:8px 0}
+ol.timeline li{border-left:2px solid var(--line);padding:0 0 16px 22px;position:relative;margin-left:4px}
+ol.timeline li:before{content:"";position:absolute;left:-6px;top:8px;width:9px;height:9px;border-radius:50%;background:var(--accent)}
+.year{font:600 15px/1 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;color:var(--accent);margin-right:10px}
+ul.tax,ul.tax ul{list-style:none;padding-left:20px;margin:6px 0}ul.tax>li{margin:8px 0}
+.count{color:var(--muted);font:400 14px/1 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif}
+.paper-chip{display:inline-block;font:500 12px/1.4 "SF Mono",ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;background:#f4efe4;border:1px solid var(--line);
+border-radius:2px;padding:2px 8px;margin:3px 4px 0 0;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font:400 15px/1.5 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;display:block;overflow-x:auto;margin:6px 0}
+th{font:600 11px/1.4 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:0.08em;text-transform:uppercase;color:var(--muted);
+text-align:left;padding:8px 14px 8px 0;border-bottom:1.5px solid var(--ink)}
+td{padding:9px 14px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}
+details{border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0;margin:0;background:transparent}
+summary{cursor:pointer;font:600 17px/1.4 "Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,Charter,serif}
+.field{margin:6px 0;font-size:16px}.field b{color:var(--muted);font:600 13px/1.5 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:0.03em}
+.insuff{color:var(--warn);font:italic 14px/1.5 Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif;margin-top:8px}
+.prov{color:var(--muted);font:400 12.5px/1.5 "SF Mono",ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace}
+.evkey{font:600 12.5px/1 "SF Mono",ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;color:var(--accent)}
+#drawer{position:fixed;top:0;right:0;height:100%;width:min(440px,92vw);background:#fffdf8;border-left:1px solid var(--line);
+box-shadow:-14px 0 40px rgba(40,30,10,.14);transform:translateX(102%);transition:transform .24s ease;padding:28px;overflow-y:auto;z-index:50}
 #drawer.open{transform:translateX(0)}
-#drawer h4{margin:0 0 4px}#drawer .txt{background:var(--bg);border:1px solid var(--line);
-border-radius:8px;padding:12px;margin:10px 0;white-space:pre-wrap}
-#drawer .close{float:right;cursor:pointer;border:none;background:none;font-size:22px;color:var(--muted)}
-.evkey{font-family:ui-monospace,monospace;font-size:12px;color:var(--accent)}
-footer{margin-top:40px;color:var(--muted);font-size:13px;border-top:1px solid var(--line);padding-top:14px}
+#drawer h4{font:600 17px/1.3 "SF Mono",ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;margin:0 0 4px;color:var(--accent)}
+#drawer .txt{background:var(--paper);border:1px solid var(--line);border-left:3px solid var(--accent);
+border-radius:2px;padding:14px 16px;margin:14px 0;font:400 16px/1.6 Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif;white-space:pre-wrap}
+#drawer .close{float:right;cursor:pointer;border:none;background:none;font-size:24px;color:var(--muted);line-height:1}
+footer{margin-top:52px;color:var(--muted);font:italic 14px/1.6 Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif;border-top:1px solid var(--line);padding-top:16px}
 """
 
 _JS = """
