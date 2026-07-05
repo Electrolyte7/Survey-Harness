@@ -158,6 +158,8 @@ def build_arxiv_tools(client: ArxivClient | None = None) -> list[ToolSpec]:
                 "required": ["query"],
             },
             handler=client.search_papers,
+            group="retrieval",
+            stage_tags=("retrieve",),
         ),
         ToolSpec(
             name="arxiv_get_paper",
@@ -168,6 +170,8 @@ def build_arxiv_tools(client: ArxivClient | None = None) -> list[ToolSpec]:
                 "required": ["arxiv_id"],
             },
             handler=client.get_paper,
+            group="retrieval",
+            stage_tags=("retrieve", "extract"),
         ),
         ToolSpec(
             name="arxiv_download_pdf",
@@ -184,6 +188,8 @@ def build_arxiv_tools(client: ArxivClient | None = None) -> list[ToolSpec]:
                 },
             },
             handler=client.download_pdf,
+            group="retrieval",
+            stage_tags=("parse", "extract"),
         ),
     ]
 

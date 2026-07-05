@@ -181,6 +181,8 @@ def build_mineru_tools(client: MinerUClient | None = None) -> list[ToolSpec]:
                 "required": ["url"],
             },
             handler=client.parse_url,
+            group="document_parse",
+            stage_tags=("parse", "extract"),
         ),
         ToolSpec(
             name="mineru_parse_file",
@@ -199,6 +201,8 @@ def build_mineru_tools(client: MinerUClient | None = None) -> list[ToolSpec]:
                 "required": ["file_path"],
             },
             handler=client.parse_file,
+            group="document_parse",
+            stage_tags=("parse", "extract"),
         ),
         ToolSpec(
             name="mineru_get_result",
@@ -213,6 +217,8 @@ def build_mineru_tools(client: MinerUClient | None = None) -> list[ToolSpec]:
                 "required": ["task_id"],
             },
             handler=client.get_result,
+            group="document_parse",
+            stage_tags=("parse", "extract"),
         ),
     ]
 

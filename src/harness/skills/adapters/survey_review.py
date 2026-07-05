@@ -38,6 +38,8 @@ def build_survey_review_tools() -> list[ToolSpec]:
                 "required": ["topic"],
             },
             handler=plan_queries,
+            group="survey_review",
+            stage_tags=("plan", "retrieve"),
         ),
         ToolSpec(
             name="survey_compact_evidence",
@@ -72,6 +74,8 @@ def build_survey_review_tools() -> list[ToolSpec]:
                 "required": ["records"],
             },
             handler=compact_evidence,
+            group="survey_review",
+            stage_tags=("extract", "synthesize"),
         ),
         ToolSpec(
             name="survey_build_evidence_registry",
@@ -92,6 +96,8 @@ def build_survey_review_tools() -> list[ToolSpec]:
                 "required": ["records"],
             },
             handler=build_evidence_registry,
+            group="survey_review",
+            stage_tags=("extract", "synthesize", "export"),
         ),
         ToolSpec(
             name="survey_extract_evidence",
@@ -114,6 +120,8 @@ def build_survey_review_tools() -> list[ToolSpec]:
                 "required": ["paper", "claims"],
             },
             handler=extract_evidence,
+            group="survey_review",
+            stage_tags=("extract",),
         ),
         ToolSpec(
             name="survey_screen_records",
@@ -133,6 +141,8 @@ def build_survey_review_tools() -> list[ToolSpec]:
                 "required": ["records"],
             },
             handler=screen_records,
+            group="survey_review",
+            stage_tags=("screen", "retrieve"),
         ),
         ToolSpec(
             name="survey_synthesize_gaps",
@@ -147,6 +157,8 @@ def build_survey_review_tools() -> list[ToolSpec]:
                 "required": ["evidence_cards"],
             },
             handler=synthesize_gaps,
+            group="survey_review",
+            stage_tags=("synthesize",),
         ),
         ToolSpec(
             name="survey_build_literature_matrix",
@@ -215,6 +227,8 @@ def build_survey_review_tools() -> list[ToolSpec]:
                 "required": ["records"],
             },
             handler=build_literature_matrix,
+            group="survey_review",
+            stage_tags=("synthesize", "export"),
         ),
     ]
 

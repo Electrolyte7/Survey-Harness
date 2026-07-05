@@ -10,6 +10,28 @@
 
 ---
 
+## Current Execution Checkpoint
+
+This document is now being executed on branch `c5ymerge`, based on the latest checked `origin/feature/evidence-grounded-survey` commit `d43b21d`.
+
+Already completed:
+
+- Created isolated worktree branch `c5ymerge`.
+- Reapplied and committed the local baseline work as `6de9972 chore: prepare c5ymerge integration base`.
+- Preserved the current evidence-grounded pipeline and its recent context compaction/PDF-print behavior.
+- Kept Intern-S2 load balancing, thinking-off defaults, and the enhanced literature matrix skill baseline.
+
+Immediate merge order:
+
+1. Port fable5 modern skill infrastructure only: `ToolSpec` metadata, stage-aware `SkillManager`, manifest, and context-budget-aware skill context.
+2. Complete new_skills skill migration on top of that infrastructure, especially research figure generation and richer survey review discovery/extraction helpers.
+3. Port the pushed `judge_eval` module into this branch without overwriting the current `run_pipeline.py`.
+4. Then continue with citation auditability, deterministic literature matrix artifacts, single-run stage memory, overview/figures, and author cleanup.
+
+Current constraint: do not wholesale merge any alternate pipeline/server from other branches.
+
+---
+
 ## Current Base And Branch Inventory
 
 Base target should be updated to latest remote before integration:

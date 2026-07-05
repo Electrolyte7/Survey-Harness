@@ -1,6 +1,26 @@
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class SkillManifestEntry(BaseModel):
+    name: str
+    description: str
+    version: str = "0.1.0"
+    group: str = "core"
+    stage_tags: list[str] = Field(default_factory=list)
+    enabled: bool = True
+    call_count: int = 0
+
+
+class SkillManifest(BaseModel):
+    run_id: str
+    active_stage: str
+    stages: dict[str, list[str]] = Field(default_factory=dict)
+    bundles: list[dict[str, Any]] = Field(default_factory=list)
+    entries: list[SkillManifestEntry] = Field(default_factory=list)
 
 # ---------------------------------------------------------------------------
 # Stage 1: plan

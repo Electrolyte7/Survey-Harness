@@ -96,6 +96,8 @@ def build_sciverse_tools(client: SciverseClient | None = None) -> list[ToolSpec]
                 "properties": {"include_sample_values": {"type": "boolean"}},
             },
             handler=client.list_catalog,
+            group="retrieval",
+            stage_tags=("plan", "retrieve"),
         ),
         ToolSpec(
             name="sciverse_search_papers",
@@ -111,6 +113,8 @@ def build_sciverse_tools(client: SciverseClient | None = None) -> list[ToolSpec]
                 },
             },
             handler=client.search_papers,
+            group="retrieval",
+            stage_tags=("retrieve",),
         ),
         ToolSpec(
             name="sciverse_semantic_search",
@@ -125,6 +129,8 @@ def build_sciverse_tools(client: SciverseClient | None = None) -> list[ToolSpec]
                 "required": ["query"],
             },
             handler=client.semantic_search,
+            group="retrieval",
+            stage_tags=("retrieve", "extract"),
         ),
         ToolSpec(
             name="sciverse_read_content",
@@ -139,6 +145,8 @@ def build_sciverse_tools(client: SciverseClient | None = None) -> list[ToolSpec]
                 "required": ["doc_id"],
             },
             handler=client.read_content,
+            group="retrieval",
+            stage_tags=("extract", "parse"),
         ),
         ToolSpec(
             name="sciverse_get_resource",
@@ -149,6 +157,8 @@ def build_sciverse_tools(client: SciverseClient | None = None) -> list[ToolSpec]
                 "required": ["file_name"],
             },
             handler=client.get_resource,
+            group="retrieval",
+            stage_tags=("extract", "parse"),
         ),
     ]
 
