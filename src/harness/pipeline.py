@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import base64
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 from typing import Callable, TypeVar
 
 from .agents.card_agent import CardAgent
+from .agents.overview_image import generate_overview_image
 from .agents.planner import PlannerAgent
 from .agents.relevance_agent import RelevanceAgent
 from .agents.taxonomy_agent import TaxonomyAgent
@@ -25,6 +28,7 @@ from .schemas import (
     Claim,
     Discovery,
     Evidence,
+    OverviewImage,
     PlanOutput,
     SurveyDraft,
     SurveySection,
@@ -78,6 +82,8 @@ class HarnessPipeline:
         # --mock (force_mock) implies an offline SOURCE too, so a mock run never
         # unexpectedly hits the live Sciverse API just because a token is set.
         self._source_offline = offline or force_mock
+        # Offline/mock runs draw a placeholder overview image (no image API call).
+        self._image_force_mock = offline or force_mock
         self._use_fixture_source = self._source_offline or not self.settings.sciverse_api_token
         self._cached_source: (
             FixtureSource | SciverseSource | ArxivSource | CompositeSource | None
@@ -332,6 +338,37 @@ class HarnessPipeline:
         write_json(self._p("verified.json"), verified.model_dump())
         return verified
 
+    # ------------------------------------------------------- overview image
+    def run_overview(
+        self,
+        topic: str,
+        *,
+        taxonomy: TaxonomyResult | None = None,
+        cards: Cards | None = None,
+    ) -> OverviewImage:
+        taxonomy = taxonomy or self._load_taxonomy()
+        cards = cards or self._load_cards()
+        self.logger.info("Stage overview image")
+        overview = generate_overview_image(
+            topic, taxonomy, cards,
+            settings=self.settings, output_dir=self.settings.output_dir,
+            force_mock=self._image_force_mock, logger=self.logger,
+        )
+        write_json(self._p("overview_image.json"), overview.model_dump())
+        return overview
+
+    def _overview_data_uri(self, overview: OverviewImage | None) -> str | None:
+        """Read the overview image off disk and inline it as a base64 data URI so
+        the report stays self-contained (and PDF-exportable)."""
+        if overview is None or not overview.image_path:
+            return None
+        path = self.settings.output_dir / overview.image_path
+        if not path.exists():
+            return None
+        b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+        mime = overview.mime_type or "image/png"
+        return f"data:{mime};base64,{b64}"
+
     # ---------------------------------------------------------------- render
     def run_render(
         self,
@@ -342,12 +379,15 @@ class HarnessPipeline:
         taxonomy: TaxonomyResult | None = None,
         verified: VerifiedSurvey | None = None,
         evidences: list[Evidence] | None = None,
+        overview: OverviewImage | None = None,
     ) -> dict[str, str]:
         discovery = discovery or self._load_discovery()
         cards = cards or self._load_cards()
         taxonomy = taxonomy or self._load_taxonomy()
         verified = verified or self._load_verified()
         evidences = evidences if evidences is not None else self._load_evidence()
+        if overview is None:
+            overview = self._load_overview_optional()
         self.logger.info("Stage render")
 
         title = verified.draft.title or f"{topic}: An Evidence-Grounded Survey"
@@ -355,6 +395,8 @@ class HarnessPipeline:
         html = render_html(
             title=title, subtitle=subtitle, discovery=discovery, cards=cards,
             taxonomy=taxonomy, verified=verified, evidences=evidences,
+            overview_data_uri=self._overview_data_uri(overview),
+            overview_caption=overview.caption if overview else "",
         )
         md = render_markdown(
             title=title, subtitle=subtitle, cards=cards,
@@ -373,13 +415,14 @@ class HarnessPipeline:
         discovery = self.run_discover(topic, plan=plan)
         cards, evidences = self.run_cards(topic, discovery=discovery)
         taxonomy = self.run_taxonomy(topic, cards=cards)
+        overview = self.run_overview(topic, taxonomy=taxonomy, cards=cards)
         draft = self.run_write(
             topic, plan=plan, evidences=evidences, inject_false_claim=inject_false_claim
         )
         verified = self.run_verify(topic, draft=draft, evidences=evidences)
         paths = self.run_render(
             topic, discovery=discovery, cards=cards, taxonomy=taxonomy,
-            verified=verified, evidences=evidences,
+            verified=verified, evidences=evidences, overview=overview,
         )
         self.logger.info("Pipeline complete: %s", paths)
         return paths
@@ -409,6 +452,13 @@ class HarnessPipeline:
 
     def _load_evidence(self) -> list[Evidence]:
         return [Evidence.model_validate(row) for row in read_jsonl(self._require("evidence.jsonl", "cards"))]
+
+    def _load_overview_optional(self) -> OverviewImage | None:
+        """Overview image is optional — render works fine without it."""
+        path = self._p("overview_image.json")
+        if not path.exists():
+            return None
+        return OverviewImage.model_validate(read_json(path))
 
     def _require(self, name: str, stage: str):
         path = self._p(name)

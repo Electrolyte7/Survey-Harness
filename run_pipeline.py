@@ -5,7 +5,7 @@ import json
 import os
 import sys
 
-STAGES = ["plan", "discover", "cards", "taxonomy", "write", "verify", "render", "all"]
+STAGES = ["plan", "discover", "cards", "taxonomy", "overview", "write", "verify", "render", "all"]
 
 
 def parse_args() -> argparse.Namespace:
@@ -69,6 +69,10 @@ def main() -> int:
         _dump(cards)
     elif args.stage == "taxonomy":
         _dump(pipeline.run_taxonomy(topic))
+    elif args.stage == "overview":
+        overview = pipeline.run_overview(topic)
+        print(f"Overview image: source={overview.source}"
+              + (f", path={overview.image_path}" if overview.image_path else f" ({overview.reason})"))
     elif args.stage == "write":
         _dump(pipeline.run_write(topic, inject_false_claim=args.inject_false_claim))
     elif args.stage == "verify":

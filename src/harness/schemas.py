@@ -209,3 +209,23 @@ class VerifiedSurvey(BaseModel):
     draft: SurveyDraft
     verdicts: list[Verdict] = Field(default_factory=list)
     summary: dict[str, int] = Field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Optional stage: survey overview image (graphical abstract)
+# ---------------------------------------------------------------------------
+
+
+class OverviewImage(BaseModel):
+    """A survey-level overview figure. Non-blocking: ``source`` records how it
+    was produced (real model / mock placeholder / skipped / failed) so a run
+    never breaks just because image generation was unavailable."""
+
+    topic: str = ""
+    image_path: str | None = None  # relative to output_dir, e.g. "overview/overview.png"
+    mime_type: str = ""
+    source: str = "none"  # gpt-image-2 | mock | skipped | failed | disabled
+    caption: str = ""
+    reason: str = ""
+    model: str = ""
+    prompt: str = ""

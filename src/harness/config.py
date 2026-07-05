@@ -50,6 +50,16 @@ class Settings:
     llm_prompt_budget_tokens: int = 12000
     writer_evidence_top_k: int = 12
     writer_rolling_synthesis: bool = False
+    # Optional survey overview image (graphical abstract) via an OpenAI-compatible
+    # image endpoint. Opt-in per key: real image only when openai_api_key is set;
+    # offline/--mock draws a placeholder. Non-blocking (a failure never breaks a run).
+    enable_overview_image: bool = True
+    openai_api_key: str | None = None
+    openai_image_api_base_url: str | None = None
+    openai_image_model: str = "gpt-image-2"
+    openai_image_response_model: str = "gpt-5.5"
+    openai_image_size: str = "1536x1024"
+    openai_image_timeout: int = 120
 
     @property
     def intern_api_url(self) -> str:
@@ -107,6 +117,13 @@ def load_settings() -> Settings:
         llm_prompt_budget_tokens=int(os.getenv("LLM_PROMPT_BUDGET_TOKENS") or "12000"),
         writer_evidence_top_k=int(os.getenv("WRITER_EVIDENCE_TOP_K") or "12"),
         writer_rolling_synthesis=_env_bool("WRITER_ROLLING_SYNTHESIS", default=False),
+        enable_overview_image=_env_bool("ENABLE_OVERVIEW_IMAGE", default=True),
+        openai_api_key=os.getenv("OPENAI_API_KEY") or os.getenv("OPENAI_IMAGE_API_KEY") or None,
+        openai_image_api_base_url=os.getenv("OPENAI_IMAGE_API_BASE_URL") or None,
+        openai_image_model=os.getenv("OPENAI_IMAGE_MODEL") or "gpt-image-2",
+        openai_image_response_model=os.getenv("OPENAI_IMAGE_RESPONSE_MODEL") or "gpt-5.5",
+        openai_image_size=os.getenv("OPENAI_IMAGE_SIZE") or "1536x1024",
+        openai_image_timeout=int(os.getenv("OPENAI_IMAGE_TIMEOUT_SECONDS") or "120"),
         output_dir=Path(os.getenv("OUTPUT_DIR", "outputs")),
         log_dir=Path(os.getenv("LOG_DIR", "logs")),
     )

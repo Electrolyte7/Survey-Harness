@@ -81,6 +81,9 @@ box-shadow:-14px 0 40px rgba(40,30,10,.14);transform:translateX(102%);transition
 border-radius:2px;padding:14px 16px;margin:14px 0;font:400 16px/1.6 Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif;white-space:pre-wrap}
 #drawer .close{float:right;cursor:pointer;border:none;background:none;font-size:24px;color:var(--muted);line-height:1}
 footer{margin-top:52px;color:var(--muted);font:italic 14px/1.6 Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif;border-top:1px solid var(--line);padding-top:16px}
+figure.overview{margin:26px 0 8px;text-align:center}
+figure.overview img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:3px;background:#fff}
+figure.overview figcaption{font:italic 400 14.5px/1.5 Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif;color:var(--muted);margin-top:8px}
 /* Download-as-PDF button (screen only; hidden when printing) */
 #pdf-btn{position:fixed;top:22px;right:22px;z-index:40;font:600 12.5px/1 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
 letter-spacing:.05em;color:#fff;background:var(--accent);border:none;border-radius:4px;padding:10px 15px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;
@@ -109,6 +112,8 @@ h1,h2,h3,summary{page-break-after:avoid;break-after:avoid-page}
 table{display:table;width:100%;overflow:visible;font-size:9pt;table-layout:auto}
 thead{display:table-header-group}
 .paper-chip{font-size:8.5pt}
+figure.overview{break-inside:avoid;page-break-inside:avoid}
+figure.overview img{max-height:180mm}
 details{page-break-inside:auto;border-top:1px solid var(--line)}
 .cite{cursor:default}
 footer{margin-top:20pt}
@@ -192,6 +197,8 @@ def render_html(
     taxonomy: TaxonomyResult,
     verified: VerifiedSurvey,
     evidences: list,
+    overview_data_uri: str | None = None,
+    overview_caption: str = "",
 ) -> str:
     cite_no = {e.evidence_id: i + 1 for i, e in enumerate(evidences)}
     verdict_by_claim = {v.claim_id: v for v in verified.verdicts}
@@ -237,6 +244,15 @@ def render_html(
     p.append(f"<div class='stat'><b>{s.get('supported',0)}</b><span>supported</span></div>")
     p.append(f"<div class='stat'><b>{flagged}</b><span>flagged</span></div>")
     p.append("</div>")
+
+    # Overview image (graphical abstract) — inlined as a data URI, so the report
+    # stays self-contained. Only rendered when the overview stage produced one.
+    if overview_data_uri:
+        cap = f"<figcaption>{_esc(overview_caption)}</figcaption>" if overview_caption else ""
+        p.append(
+            f"<figure class='overview'><img alt='Survey overview figure' "
+            f"src='{overview_data_uri}'/>{cap}</figure>"
+        )
 
     # Verification panel
     p.append("<h2>Verification</h2><div class='panel'>")
