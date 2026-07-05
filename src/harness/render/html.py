@@ -81,6 +81,38 @@ box-shadow:-14px 0 40px rgba(40,30,10,.14);transform:translateX(102%);transition
 border-radius:2px;padding:14px 16px;margin:14px 0;font:400 16px/1.6 Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif;white-space:pre-wrap}
 #drawer .close{float:right;cursor:pointer;border:none;background:none;font-size:24px;color:var(--muted);line-height:1}
 footer{margin-top:52px;color:var(--muted);font:italic 14px/1.6 Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif;border-top:1px solid var(--line);padding-top:16px}
+/* Download-as-PDF button (screen only; hidden when printing) */
+#pdf-btn{position:fixed;top:22px;right:22px;z-index:40;font:600 12.5px/1 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+letter-spacing:.05em;color:#fff;background:var(--accent);border:none;border-radius:4px;padding:10px 15px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;
+box-shadow:0 2px 12px rgba(31,95,168,.30);transition:transform .12s ease,box-shadow .12s ease}
+#pdf-btn:hover{transform:translateY(-1px);box-shadow:0 5px 18px rgba(31,95,168,.4)}
+#pdf-btn:active{transform:translateY(0)}
+#pdf-btn svg{width:14px;height:14px}
+@media(max-width:520px){#pdf-btn{top:auto;bottom:18px;right:18px}}
+/* A4 print / PDF layout: full-width page, expanded sections, clean pagination */
+@media print{
+@page{size:A4;margin:18mm 16mm}
+html,body{background:#fff}
+body{font-size:10.5pt;line-height:1.5;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.wrap{max-width:none;margin:0;padding:0}
+#pdf-btn,.no-print{display:none!important}
+#drawer{display:none!important}
+h1{font-size:23pt;margin:0 0 6pt}
+.subtitle{font-size:12.5pt;margin:0 0 16pt}
+h2{font-size:10.5pt;margin:20pt 0 8pt}
+h3{font-size:13.5pt;margin:14pt 0 5pt}
+.stat b{font-size:16pt}
+.meta{margin:14pt 0 4pt}
+h1,h2,h3,summary{page-break-after:avoid;break-after:avoid-page}
+.stat,tr,ol.timeline li,.claim,.field,.pill,summary{page-break-inside:avoid;break-inside:avoid}
+.body{orphans:3;widows:3;font-size:10.5pt}
+table{display:table;width:100%;overflow:visible;font-size:9pt;table-layout:auto}
+thead{display:table-header-group}
+.paper-chip{font-size:8.5pt}
+details{page-break-inside:auto;border-top:1px solid var(--line)}
+.cite{cursor:default}
+footer{margin-top:20pt}
+}
 """
 
 _JS = """
@@ -99,7 +131,32 @@ document.addEventListener('click',function(ev){
  if(ev.target.classList&&ev.target.classList.contains('cite')){openDrawer(ev.target.dataset.ev);}
 });
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawer();});
+function downloadPdf(){window.print();}
+// Expand every collapsed <details> (paper cards, evidence bank) before printing
+// so they appear in the PDF, then restore them afterwards. Fires for the button
+// and for Ctrl/Cmd+P alike.
+var _pdfReopen=[];
+window.addEventListener('beforeprint',function(){
+ closeDrawer();
+ _pdfReopen=Array.prototype.slice.call(document.querySelectorAll('details:not([open])'));
+ _pdfReopen.forEach(function(d){d.open=true;});
+});
+window.addEventListener('afterprint',function(){
+ _pdfReopen.forEach(function(d){d.open=false;});_pdfReopen=[];
+});
 """
+
+
+# Floating button that triggers the browser's print-to-PDF (A4 via @page). Kept
+# self-contained: an inline SVG download glyph, no external asset or JS library.
+_PDF_BUTTON = (
+    "<button id='pdf-btn' onclick='downloadPdf()' "
+    "title='Download this report as an A4 PDF — opens the print dialog; choose “Save as PDF”'>"
+    "<svg viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' "
+    "stroke-linecap='round' stroke-linejoin='round'>"
+    "<path d='M12 3v12'/><path d='M7 10l5 5 5-5'/><path d='M5 21h14'/></svg>"
+    "Download PDF</button>"
+)
 
 
 def _esc(text: Any) -> str:
@@ -162,7 +219,9 @@ def render_html(
     p: list[str] = []
     p.append("<!doctype html><html lang='en'><head><meta charset='utf-8'>")
     p.append("<meta name='viewport' content='width=device-width,initial-scale=1'>")
-    p.append(f"<title>{_esc(title)}</title><style>{_CSS}</style></head><body><div class='wrap'>")
+    p.append(f"<title>{_esc(title)}</title><style>{_CSS}</style></head><body>")
+    p.append(_PDF_BUTTON)
+    p.append("<div class='wrap'>")
 
     # Header + stats
     p.append(f"<h1>{_esc(title)}</h1>")

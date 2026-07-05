@@ -59,6 +59,9 @@ button.go:active{transform:translateY(0) scale(.985)}
 button.go .arrow{transition:transform .2s}
 button.go:hover .arrow{transform:translateX(4px)}
 button.go[disabled]{background:#b9c6d8;cursor:default;box-shadow:none;transform:none}
+button.go.ghost{background:transparent;color:var(--accent);border:1.5px solid var(--accent);box-shadow:none}
+button.go.ghost:hover{background:var(--accent);color:#fff;box-shadow:0 6px 22px rgba(31,95,168,.24)}
+button.go.ghost svg{width:15px;height:15px}
 
 /* progress */
 .run-topic{font:600 30px/1.2 var(--serif);letter-spacing:-0.01em;margin:0 0 6px;text-wrap:balance}
@@ -156,6 +159,9 @@ footer{margin-top:60px;color:var(--muted);font:italic 14px/1.6 var(--body);borde
 
     <div class="actions" id="actions" style="display:none">
       <button class="go" id="open-btn">Open full report <span class="arrow">&rarr;</span></button>
+      <button class="go ghost" id="pdf-btn" title="Download the report as an A4 PDF">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+        Download PDF</button>
       <button class="link" id="again-btn">Run another</button>
     </div>
 
@@ -270,6 +276,11 @@ async function tick(runId){
     const url = '/api/report?id='+encodeURIComponent(runId);
     $('report-frame').src = url;
     $('open-btn').onclick = ()=> window.open(url,'_blank');
+    $('pdf-btn').onclick = ()=>{
+      const f = $('report-frame');
+      try { f.contentWindow.focus(); f.contentWindow.print(); }   // print just the report (A4 via its @page rule)
+      catch(e){ window.open(url,'_blank'); }                       // fallback: open it, user prints there
+    };
     $('open-btn').style.display=''; $('again-btn').style.display='';
     $('actions').style.display='flex';
     setTimeout(()=> $('frame-wrap').classList.add('show'), 200);

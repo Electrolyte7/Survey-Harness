@@ -63,6 +63,25 @@ def test_render_html_has_citations_drawer_and_verification() -> None:
     assert "verdict bad" in html
 
 
+def test_render_html_has_a4_pdf_download_button() -> None:
+    discovery, cards, taxonomy, verified, evidences = _bundle()
+    html = render_html(
+        title="World Models: Survey", subtitle="Grounded.", discovery=discovery,
+        cards=cards, taxonomy=taxonomy, verified=verified, evidences=evidences,
+    )
+    # a visible download button wired to the print-to-PDF handler
+    assert "id='pdf-btn'" in html
+    assert "onclick='downloadPdf()'" in html
+    assert "Download PDF" in html
+    assert "function downloadPdf(){window.print();}" in html
+    # A4 page + print stylesheet so the PDF is well-formatted, not a screen dump
+    assert "@media print" in html
+    assert "@page{size:A4" in html
+    # collapsible sections are expanded before printing so they appear in the PDF
+    assert "beforeprint" in html and "d.open=true" in html
+    assert "afterprint" in html  # …and restored afterwards
+
+
 def test_render_html_escapes_untrusted_text() -> None:
     discovery, cards, taxonomy, verified, evidences = _bundle()
     verified.draft.sections[0].claims[0].sentence = "<script>alert(1)</script>"
