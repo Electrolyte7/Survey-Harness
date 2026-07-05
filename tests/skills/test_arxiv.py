@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import requests
+
 from src.harness.skills.adapters.arxiv import ArxivClient, build_arxiv_tools
 
 
@@ -114,6 +116,20 @@ def test_arxiv_download_pdf_saves_file_for_mineru(tmp_path: Path) -> None:
     assert pdf_path.read_bytes() == b"%PDF-1.4 fake"
     assert result["next_tool_hint"] == "mineru_parse_file"
     assert session.calls[0]["url"] == "https://arxiv.org/pdf/2401.12345v2"
+
+
+def test_arxiv_search_papers_returns_retryable_timeout_error() -> None:
+    class TimeoutSession:
+        def get(self, url: str, **kwargs: Any) -> FakeResponse:
+            raise requests.ReadTimeout("too slow")
+
+    client = ArxivClient(session=TimeoutSession(), request_delay_seconds=0)
+
+    result = client.search_papers({"query": "LLM agents", "max_results": 5})
+
+    assert result["ok"] is False
+    assert result["error_type"] == "Timeout"
+    assert result["retryable"] is True
 
 
 def test_build_arxiv_tools_registers_search_get_and_download() -> None:

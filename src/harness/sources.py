@@ -439,7 +439,14 @@ class CompositeSource:
     def search_papers(self, queries: list[str], limit: int) -> list[PaperRef]:
         combined: list[PaperRef] = []
         for source in self.sources:
-            combined.extend(source.search_papers(queries, limit))
+            try:
+                combined.extend(source.search_papers(queries, limit))
+            except Exception as exc:
+                self.logger.warning(
+                    "%s search failed; continuing with remaining sources: %s",
+                    type(source).__name__,
+                    exc,
+                )
         return combined
 
     def evidence_for_paper(self, paper: PaperRef, top_k: int) -> list[Evidence]:

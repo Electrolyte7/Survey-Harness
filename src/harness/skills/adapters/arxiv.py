@@ -49,7 +49,9 @@ class ArxivClient:
             "sortBy": arguments.get("sort_by") or "relevance",
             "sortOrder": arguments.get("sort_order") or "descending",
         }
-        response = self._get(self.api_base_url, params=params)
+        response = self._safe_get(self.api_base_url, params=params)
+        if isinstance(response, dict):
+            return response
         if response.status_code >= 400:
             return _http_error(response)
         papers = _filter_papers_by_year(_parse_atom_feed(response.text), arguments)
@@ -65,7 +67,9 @@ class ArxivClient:
         arxiv_id = _normalize_arxiv_id(str(arguments.get("arxiv_id") or ""))
         if not arxiv_id:
             return _validation_error("arxiv_id is required.")
-        response = self._get(self.api_base_url, params={"id_list": arxiv_id, "max_results": 1})
+        response = self._safe_get(self.api_base_url, params={"id_list": arxiv_id, "max_results": 1})
+        if isinstance(response, dict):
+            return response
         if response.status_code >= 400:
             return _http_error(response)
         papers = _parse_atom_feed(response.text)
@@ -84,7 +88,9 @@ class ArxivClient:
         if not pdf_url:
             return _validation_error("arxiv_id or pdf_url is required.")
 
-        response = self._get(str(pdf_url), params=None)
+        response = self._safe_get(str(pdf_url), params=None)
+        if isinstance(response, dict):
+            return response
         if response.status_code >= 400:
             return _http_error(response)
 
@@ -109,6 +115,24 @@ class ArxivClient:
             params={key: value for key, value in (params or {}).items() if value is not None},
             timeout=self.timeout,
         )
+
+    def _safe_get(self, url: str, params: dict[str, Any] | None) -> Any:
+        try:
+            return self._get(url, params=params)
+        except requests.Timeout as exc:
+            return {
+                "ok": False,
+                "error_type": "Timeout",
+                "message": f"arXiv request timed out: {exc}",
+                "retryable": True,
+            }
+        except requests.RequestException as exc:
+            return {
+                "ok": False,
+                "error_type": exc.__class__.__name__,
+                "message": f"arXiv request failed: {exc}",
+                "retryable": True,
+            }
 
     def _respect_rate_limit(self) -> None:
         if self.request_delay_seconds <= 0:

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import requests
+
 from src.harness.schemas import Evidence, PaperRef
 from src.harness.skills.adapters.arxiv import ArxivClient
 from src.harness.sources import ArxivSource, CompositeSource
@@ -149,6 +151,22 @@ def test_composite_concatenates_sciverse_first() -> None:
     comp = CompositeSource([sci, arx])
     refs = comp.search_papers(["q"], 10)
     assert [r.paper_id for r in refs] == ["s1", "a1"]  # sciverse first
+
+
+def test_composite_continues_when_one_search_source_times_out(caplog) -> None:
+    class FailingSource:
+        SOURCE_NAME = "arxiv"
+
+        def search_papers(self, queries, limit):
+            raise requests.ReadTimeout("arxiv timed out")
+
+    sci = StubSource("sciverse", [PaperRef(paper_id="s1", source="sciverse")])
+    comp = CompositeSource([FailingSource(), sci])
+
+    refs = comp.search_papers(["q"], 10)
+
+    assert [r.paper_id for r in refs] == ["s1"]
+    assert "search failed" in caplog.text
 
 
 def test_composite_routes_evidence_by_source() -> None:
