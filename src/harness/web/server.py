@@ -7,6 +7,7 @@ own output dir so concurrent runs don't clobber each other.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 import uuid
@@ -48,6 +49,7 @@ def _run_pipeline(run_id: str, payload: dict) -> None:
         if model not in _MODELS:
             model = "intern-s2-preview"
         inject = bool(payload.get("inject_false_claim"))
+        judge = bool(payload.get("judge")) if "judge" in payload else _env_truthy("JUDGE_AUTO_EVAL")
 
         out = REPO_ROOT / "outputs" / "web" / run_id
         settings = replace(
@@ -70,6 +72,13 @@ def _run_pipeline(run_id: str, payload: dict) -> None:
         _update(run_id, stage="taxonomy")
         taxonomy = pipeline.run_taxonomy(topic, cards=cards)
 
+        _update(run_id, stage="figures")
+        figures = pipeline.run_figures(
+            topic, discovery=discovery, evidences=evidences, taxonomy=taxonomy, cards=cards
+        )
+        selected = sum(1 for figure in figures.figures if figure.selected)
+        _detail(run_id, "figures", f"{selected} selected · {len(figures.figures)} candidates")
+
         _update(run_id, stage="write")
         draft = pipeline.run_write(topic, plan=plan, evidences=evidences, inject_false_claim=inject)
 
@@ -77,11 +86,31 @@ def _run_pipeline(run_id: str, payload: dict) -> None:
         verified = pipeline.run_verify(topic, draft=draft, evidences=evidences)
         _detail(run_id, "verify", _fmt_summary(verified.summary))
 
+        _update(run_id, stage="citation-audit")
+        pipeline.run_citation_audit(topic, discovery=discovery, evidences=evidences, verified=verified)
+        _detail(run_id, "citation-audit", "references and audit artifacts written")
+
+        _update(run_id, stage="overview")
+        overview = pipeline.run_overview(
+            topic, taxonomy=taxonomy, cards=cards, verified=verified, figures=figures
+        )
+        overview_detail = overview.source
+        if overview.reason:
+            overview_detail = f"{overview_detail}: {overview.reason}"
+        if overview.error:
+            overview_detail = f"{overview_detail}: {overview.error}"
+        _detail(run_id, "overview", overview_detail)
+
         _update(run_id, stage="render")
         paths = pipeline.run_render(
             topic, discovery=discovery, cards=cards, taxonomy=taxonomy,
-            verified=verified, evidences=evidences,
+            verified=verified, evidences=evidences, figures=figures, overview=overview,
         )
+
+        if judge:
+            _update(run_id, stage="judge")
+            pipeline.run_judge(topic)
+            _detail(run_id, "judge", "judge report written")
 
         _update(
             run_id, stage="done", done=True, report_path=paths["html"],
@@ -95,6 +124,11 @@ def _fmt_summary(summary: dict) -> str:
     order = ["supported", "partially_supported", "overclaim", "unsupported", "uncited"]
     parts = [f"{summary[k]} {k.split('_')[0]}" for k in order if summary.get(k)]
     return " · ".join(parts) or "no claims"
+
+
+def _env_truthy(name: str) -> bool:
+    value = os.getenv(name)
+    return bool(value and value.strip().lower() in {"1", "true", "yes", "on"})
 
 
 class Handler(BaseHTTPRequestHandler):

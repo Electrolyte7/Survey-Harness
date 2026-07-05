@@ -1,7 +1,10 @@
 """Markdown report with inline [n] citations and a verification appendix."""
 from __future__ import annotations
 
-from ..schemas import Cards, TaxonomyNode, TaxonomyResult, VerifiedSurvey
+from pathlib import Path
+
+from ..schemas import Cards, FigureCollection, OverviewImage, TaxonomyNode, TaxonomyResult, VerifiedSurvey
+from ..web.assets import normalize_image_asset_path, resolve_image_asset
 from ._common import flagged_claims, paragraphs
 
 _STATUS_LABEL = {
@@ -38,6 +41,9 @@ def render_markdown(
     taxonomy: TaxonomyResult,
     verified: VerifiedSurvey,
     evidences: list,
+    figures: FigureCollection | None = None,
+    overview: OverviewImage | None = None,
+    output_dir: Path | None = None,
 ) -> str:
     cite_no = {e.evidence_id: i + 1 for i, e in enumerate(evidences)}
     verdict_by_claim = {v.claim_id: v for v in verified.verdicts}
@@ -46,6 +52,10 @@ def render_markdown(
     out: list[str] = [f"# {title}"]
     if subtitle:
         out.append(f"\n*{subtitle}*")
+
+    overview_block = _overview_markdown(overview, output_dir)
+    if overview_block:
+        out.append(overview_block)
 
     out.append("\n## Verification summary\n")
     out.append(
@@ -65,6 +75,10 @@ def render_markdown(
         for root in taxonomy.roots:
             _tax_lines(root, 0, tax_lines)
         out.extend(tax_lines)
+
+    figure_block = _figures_markdown(figures, output_dir)
+    if figure_block:
+        out.append(figure_block)
 
     if cards.cards:
         out.append("\n## Papers\n")
@@ -108,3 +122,41 @@ def render_markdown(
         out.append(f"{cite_no[e.evidence_id]}. `{e.evidence_id}` ({e.claim_type}) — {e.evidence_text} _({prov})_")
 
     return "\n".join(out) + "\n"
+
+
+def _overview_markdown(overview: OverviewImage | None, output_dir: Path | None) -> str:
+    if not overview or not overview.image_path or not overview.caption:
+        return ""
+    src = _safe_image_src(overview.image_path, output_dir)
+    if src is None:
+        return ""
+    return f"\n![Survey overview visual abstract]({src})\n\n*{overview.caption}*"
+
+
+def _figures_markdown(figures: FigureCollection | None, output_dir: Path | None) -> str:
+    if not figures:
+        return ""
+    lines = ["\n## Representative Figures\n"]
+    for figure in figures.figures:
+        if not figure.selected:
+            continue
+        src = _safe_image_src(figure.image_path, output_dir)
+        if src is None:
+            continue
+        caption = figure.caption or f"Figure from {figure.paper_id}"
+        lines.append(f"![{_md_alt(caption)}]({src})\n\n*{caption}*\n")
+    return "\n".join(lines) if len(lines) > 1 else ""
+
+
+def _safe_image_src(src: str, output_dir: Path | None) -> str | None:
+    try:
+        normalized = normalize_image_asset_path(src)
+        if output_dir is not None:
+            resolve_image_asset(output_dir, normalized)
+        return normalized
+    except (OSError, ValueError):
+        return None
+
+
+def _md_alt(value: str) -> str:
+    return value.replace("[", "(").replace("]", ")").replace("\n", " ")

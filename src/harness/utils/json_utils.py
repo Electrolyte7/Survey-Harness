@@ -53,11 +53,16 @@ def call_json(
     max_retries: int = 1,
     logger: logging.Logger | None = None,
     stage: str = "stage",
+    system: str | None = None,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+    extra: dict | None = None,
 ) -> dict:
-    """Call ``llm.chat`` and parse a JSON object, retrying once with a stricter
-    prompt on failure. Raises the last error if every attempt fails — callers
-    are expected to wrap this and fall back to a safe, grounded default (the
-    same discipline as ``PlannerAgent``).
+    """Call an LLM and parse a JSON object, retrying with a stricter prompt.
+
+    When the client exposes ``complete()``, callers may pass lightweight runtime
+    bounds such as ``max_tokens`` or provider-specific ``extra`` fields. Mock
+    clients and older adapters keep using the original ``chat()`` path.
 
     ``build_prompt(retry)`` receives ``True`` on retry attempts.
     """
@@ -65,7 +70,24 @@ def call_json(
     for attempt in range(max_retries + 1):
         prompt = build_prompt(attempt > 0)
         try:
-            raw = llm.chat(prompt)
+            if hasattr(llm, "complete") and (
+                system is not None
+                or temperature is not None
+                or max_tokens is not None
+                or extra is not None
+            ):
+                response = llm.complete(
+                    messages=[
+                        {"role": "system", "content": system or "Return valid JSON only."},
+                        {"role": "user", "content": prompt},
+                    ],
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    extra=extra,
+                )
+                raw = getattr(response, "content", response)
+            else:
+                raw = llm.chat(prompt)
             return extract_json(raw)
         except Exception as exc:  # parse / validation / transport
             last = exc

@@ -47,6 +47,10 @@ class WriterAgent:
                 logger=self.logger,
                 stage="WriterAgent",
                 max_retries=2,  # LLM occasionally emits malformed JSON; retry buys variance
+                system="Write concise evidence-grounded survey claims. Return JSON only.",
+                temperature=0.1,
+                max_tokens=1200,
+                extra={"thinking_mode": False},
             )
             section_data = data.get("section", data)
             raw_claims = section_data.get("claims", [])

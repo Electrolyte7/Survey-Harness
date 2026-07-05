@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
 # ---------------------------------------------------------------------------
@@ -209,3 +211,67 @@ class VerifiedSurvey(BaseModel):
     draft: SurveyDraft
     verdicts: list[Verdict] = Field(default_factory=list)
     summary: dict[str, int] = Field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Optional visual artifacts
+# ---------------------------------------------------------------------------
+
+
+class FigureItem(BaseModel):
+    figure_id: str
+    paper_id: str
+    image_path: str
+    caption: str = ""
+    page: int | None = None
+    section: str | None = None
+    source: str = "unknown"
+    figure_type: str = "unknown"
+    relevance_score: float = 0.0
+    selected: bool = False
+    selected_for_section: str | None = None
+    reason: str = ""
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class FigureCollection(BaseModel):
+    topic: str
+    figures: list[FigureItem] = Field(default_factory=list)
+
+
+class OverviewImage(BaseModel):
+    topic: str
+    image_path: str | None = None
+    prompt_path: str | None = None
+    model: str = ""
+    size: str = ""
+    quality: str = ""
+    source: str = "none"
+    inserted: bool = False
+    caption: str = ""
+    reason: str = ""
+    error: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Skills manifest
+# ---------------------------------------------------------------------------
+
+
+class SkillManifestEntry(BaseModel):
+    name: str
+    description: str
+    version: str = "0.1.0"
+    group: str = "core"
+    stage_tags: list[str] = Field(default_factory=list)
+    enabled: bool = True
+    call_count: int = 0
+
+
+class SkillManifest(BaseModel):
+    run_id: str
+    active_stage: str
+    stages: dict[str, list[str]] = Field(default_factory=dict)
+    bundles: list[dict[str, Any]] = Field(default_factory=list)
+    entries: list[SkillManifestEntry] = Field(default_factory=list)

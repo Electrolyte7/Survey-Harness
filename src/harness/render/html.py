@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import html
 import json
+from pathlib import Path
 from typing import Any
 
-from ..schemas import Cards, Discovery, TaxonomyNode, TaxonomyResult, VerifiedSurvey
+from ..schemas import Cards, Discovery, FigureCollection, OverviewImage, TaxonomyNode, TaxonomyResult, VerifiedSurvey
+from ..web.assets import normalize_image_asset_path, resolve_image_asset
 from ._common import flagged_claims, paragraphs
 
 _STATUS_META = {
@@ -67,6 +69,9 @@ table{border-collapse:collapse;width:100%;font:400 15px/1.5 "Avenir Next",Avenir
 th{font:600 11px/1.4 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:0.08em;text-transform:uppercase;color:var(--muted);
 text-align:left;padding:8px 14px 8px 0;border-bottom:1.5px solid var(--ink)}
 td{padding:9px 14px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.figure-block{margin:28px 0 36px}.figure-block img{display:block;max-width:100%;height:auto;border:1px solid var(--line);background:#fff}
+.figure-block figcaption{margin-top:8px;color:var(--muted);font:italic 14px/1.5 Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif}
+.figure-grid{display:grid;grid-template-columns:1fr;gap:24px;margin:12px 0 28px}
 details{border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0;margin:0;background:transparent}
 summary{cursor:pointer;font:600 17px/1.4 "Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,Charter,serif}
 .field{margin:6px 0;font-size:16px}.field b{color:var(--muted);font:600 13px/1.5 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:0.03em}
@@ -192,6 +197,9 @@ def render_html(
     taxonomy: TaxonomyResult,
     verified: VerifiedSurvey,
     evidences: list,
+    figures: FigureCollection | None = None,
+    overview: OverviewImage | None = None,
+    output_dir: Path | None = None,
 ) -> str:
     cite_no = {e.evidence_id: i + 1 for i, e in enumerate(evidences)}
     verdict_by_claim = {v.claim_id: v for v in verified.verdicts}
@@ -238,6 +246,10 @@ def render_html(
     p.append(f"<div class='stat'><b>{flagged}</b><span>flagged</span></div>")
     p.append("</div>")
 
+    overview_html = _render_overview_image(overview, output_dir)
+    if overview_html:
+        p.append(overview_html)
+
     # Verification panel
     p.append("<h2>Verification</h2><div class='panel'>")
     p.append("<div class='chips'>")
@@ -276,6 +288,10 @@ def render_html(
         for root in taxonomy.roots:
             p.append(_render_tax_node(root, cite_no))
         p.append("</ul>")
+
+    figures_html = _render_selected_figures(figures, output_dir)
+    if figures_html:
+        p.append(figures_html)
 
     # Comparison table (Year + Citations columns surface the recency/quality signals)
     if cards.cards:
@@ -385,3 +401,49 @@ def render_html(
     p.append("<script>" + _JS + "</script>")
     p.append("</body></html>")
     return "".join(p)
+
+
+def _render_overview_image(overview: OverviewImage | None, output_dir: Path | None) -> str:
+    if not overview or not overview.image_path or not overview.caption:
+        return ""
+    src = _safe_image_src(overview.image_path, output_dir)
+    if src is None:
+        return ""
+    return (
+        "<figure class='figure-block'>"
+        f"<img src='{_esc(src)}' alt='Survey overview visual abstract'>"
+        f"<figcaption>{_esc(overview.caption)}</figcaption>"
+        "</figure>"
+    )
+
+
+def _render_selected_figures(figures: FigureCollection | None, output_dir: Path | None) -> str:
+    if not figures:
+        return ""
+    blocks = []
+    for figure in figures.figures:
+        if not figure.selected:
+            continue
+        src = _safe_image_src(figure.image_path, output_dir)
+        if src is None:
+            continue
+        caption = figure.caption or f"Figure from {figure.paper_id}"
+        blocks.append(
+            "<figure class='figure-block'>"
+            f"<img src='{_esc(src)}' alt='{_esc(caption)}'>"
+            f"<figcaption>{_esc(caption)}</figcaption>"
+            "</figure>"
+        )
+    if not blocks:
+        return ""
+    return "<h2>Representative Figures</h2><div class='figure-grid'>" + "".join(blocks) + "</div>"
+
+
+def _safe_image_src(src: str, output_dir: Path | None) -> str | None:
+    try:
+        normalized = normalize_image_asset_path(src)
+        if output_dir is not None:
+            resolve_image_asset(output_dir, normalized)
+        return normalized
+    except (OSError, ValueError):
+        return None

@@ -38,6 +38,10 @@ class CardAgent:
                 lambda retry: self._prompt(paper, evidences, retry, budget),
                 logger=self.logger,
                 stage="CardAgent",
+                system="Extract a concise evidence-grounded paper card. Return JSON only.",
+                temperature=0.0,
+                max_tokens=900,
+                extra={"thinking_mode": False},
             )
             card_data = data.get("card", data)
             card_data.setdefault("paper_id", paper.paper_id)

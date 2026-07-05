@@ -31,6 +31,28 @@ class SciverseClient:
         return self._post("agentic-search", arguments)
 
     def read_content(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        doc_id = str(arguments.get("doc_id") or "")
+        if _looks_like_metadata_unique_id(doc_id):
+            lookup_hint = _metadata_lookup_hint(doc_id)
+            return {
+                "ok": False,
+                "error_type": "InvalidDocId",
+                "message": (
+                    "The provided doc_id looks like a metadata unique_id, not a full-text doc_id. "
+                    "Do not pass unique_id to sciverse_read_content. Next call should be "
+                    "sciverse_semantic_search with the paper title, topic, or DOI to obtain a full-text "
+                    "doc_id and offset first."
+                ),
+                "invalid_identifier": doc_id,
+                "invalid_identifier_type": "metadata_unique_id",
+                "recommended_next_tool": "sciverse_semantic_search",
+                "recommended_arguments": {
+                    "query": lookup_hint,
+                    "top_k": 20,
+                    "mode": "quality",
+                },
+                "retryable": False,
+            }
         return self._get("content", arguments)
 
     def get_resource(self, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -169,3 +191,14 @@ def _error_from_response(response: Any) -> dict[str, Any]:
         "message": f"Sciverse API HTTP {response.status_code}: {response.text}",
         "retryable": retryable,
     }
+
+
+def _looks_like_metadata_unique_id(value: str) -> bool:
+    return value.startswith(("paper:", "ebook:"))
+
+
+def _metadata_lookup_hint(value: str) -> str:
+    for prefix in ("paper:", "ebook:"):
+        if value.startswith(prefix):
+            return value[len(prefix) :]
+    return value

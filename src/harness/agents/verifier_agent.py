@@ -179,6 +179,10 @@ class VerifierAgent:
                 lambda retry: self._prompt(claim, cited, strict, retry),
                 logger=self.logger,
                 stage="VerifierAgent",
+                system="Judge cited-evidence support for one claim. Return JSON only.",
+                temperature=0.0,
+                max_tokens=300,
+                extra={"thinking_mode": False},
             )
             return _normalize_status(data.get("status")), str(data.get("reason", "")).strip()
         except Exception as exc:

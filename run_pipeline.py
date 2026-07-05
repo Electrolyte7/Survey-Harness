@@ -5,7 +5,20 @@ import json
 import os
 import sys
 
-STAGES = ["plan", "discover", "cards", "taxonomy", "write", "verify", "render", "all"]
+STAGES = [
+    "plan",
+    "discover",
+    "cards",
+    "taxonomy",
+    "figures",
+    "write",
+    "verify",
+    "citation-audit",
+    "overview",
+    "render",
+    "judge",
+    "all",
+]
 
 
 def parse_args() -> argparse.Namespace:
@@ -35,6 +48,9 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Parse arXiv PDFs via MinerU into full-text evidence (slower; else abstract-only).",
     )
+    judge_group = parser.add_mutually_exclusive_group()
+    judge_group.add_argument("--judge", action="store_true", default=None, help="Run LLM-as-judge after render.")
+    judge_group.add_argument("--no-judge", action="store_false", dest="judge", help="Disable judge even when JUDGE_AUTO_EVAL=1.")
     return parser.parse_args()
 
 
@@ -55,6 +71,8 @@ def main() -> int:
 
     if args.stage == "all":
         paths = pipeline.run_all(topic, inject_false_claim=args.inject_false_claim)
+        if _judge_enabled(args.judge):
+            paths.update(pipeline.run_judge(topic))
         print(json.dumps(paths, indent=2, ensure_ascii=False))
         print(f"\nOpen the report:  {paths['html']}")
         return 0
@@ -69,19 +87,35 @@ def main() -> int:
         _dump(cards)
     elif args.stage == "taxonomy":
         _dump(pipeline.run_taxonomy(topic))
+    elif args.stage == "figures":
+        _dump(pipeline.run_figures(topic))
     elif args.stage == "write":
         _dump(pipeline.run_write(topic, inject_false_claim=args.inject_false_claim))
     elif args.stage == "verify":
         verified = pipeline.run_verify(topic)
         print(json.dumps(verified.summary, indent=2, ensure_ascii=False))
+    elif args.stage == "citation-audit":
+        print(json.dumps(pipeline.run_citation_audit(topic), indent=2, ensure_ascii=False))
+    elif args.stage == "overview":
+        _dump(pipeline.run_overview(topic))
     elif args.stage == "render":
         paths = pipeline.run_render(topic)
+        print(json.dumps(paths, indent=2, ensure_ascii=False))
+    elif args.stage == "judge":
+        paths = pipeline.run_judge(topic)
         print(json.dumps(paths, indent=2, ensure_ascii=False))
     return 0
 
 
 def _dump(model) -> None:
     print(json.dumps(model.model_dump(), indent=2, ensure_ascii=False))
+
+
+def _judge_enabled(cli_value: bool | None) -> bool:
+    if cli_value is not None:
+        return bool(cli_value)
+    value = os.getenv("JUDGE_AUTO_EVAL")
+    return bool(value and value.strip().lower() in {"1", "true", "yes", "on"})
 
 
 if __name__ == "__main__":

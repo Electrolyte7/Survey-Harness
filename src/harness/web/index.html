@@ -141,6 +141,7 @@ footer{margin-top:60px;color:var(--muted);font:italic 14px/1.6 var(--body);borde
     <div class="toggles">
       <label class="toggle"><input type="checkbox" id="offline"><span class="box"></span> Offline demo (instant, bundled papers)</label>
       <label class="toggle"><input type="checkbox" id="inject"><span class="box"></span> Inject a false claim (demo the verifier)</label>
+      <label class="toggle"><input type="checkbox" id="judge"><span class="box"></span> Run judge eval after rendering</label>
     </div>
     <p class="hint" id="live-hint">Live mode calls the real Sciverse / arXiv / Intern-S2 APIs — it runs sequentially and can take several minutes.</p>
 
@@ -177,16 +178,21 @@ const DOTCHECK = '<svg width="11" height="9" viewBox="0 0 12 10"><path d="M1 5l3
 // inject the checkbox tick markup (kept out of static HTML to avoid duplication)
 document.querySelectorAll('.box').forEach(b => b.innerHTML = CHECK);
 
-const STAGES = [
+const BASE_STAGES = [
   ['plan','Planning','Search queries + outline + writing constraints'],
   ['discover','Discovering','Retrieve, dedupe, relevance filter, quality/recency rank'],
   ['cards','Evidence & cards','Build the evidence bank, then grounded paper cards'],
   ['taxonomy','Taxonomy','Multi-label taxonomy + timeline'],
+  ['figures','Figures','Extract and select representative paper figures'],
   ['write','Writing','Sentence-level claims, each bound to evidence'],
   ['verify','Verifying','Per-claim verdict against cited evidence'],
+  ['citation-audit','Citation audit','Export references and audit citation traceability'],
+  ['overview','Overview image','Generate or record the survey-level visual overview'],
   ['render','Rendering','Compose the self-contained report'],
 ];
-const ORDER = STAGES.map(s => s[0]);
+const JUDGE_STAGE = ['judge','Judge eval','Evaluate the finished artifacts with the judge model'];
+let STAGES = BASE_STAGES;
+let ORDER = STAGES.map(s => s[0]);
 
 const $ = id => document.getElementById(id);
 function show(view){ $('form-view').classList.toggle('show', view==='form'); $('run-view').classList.toggle('show', view==='run'); }
@@ -197,7 +203,9 @@ $('offline').addEventListener('change', e => {
     : 'Live mode calls the real Sciverse / arXiv / Intern-S2 APIs — it runs sequentially and can take several minutes.';
 });
 
-function buildStages(){
+function buildStages(includeJudge=false){
+  STAGES = includeJudge ? [...BASE_STAGES, JUDGE_STAGE] : BASE_STAGES;
+  ORDER = STAGES.map(s => s[0]);
   const ul = $('stages'); ul.innerHTML = '';
   for (const [id,name,desc] of STAGES){
     const li = document.createElement('li');
@@ -209,7 +217,8 @@ function buildStages(){
 }
 
 function paintStages(stage, done){
-  const reached = done ? ORDER.length : ORDER.indexOf(stage);
+  const idx = ORDER.indexOf(stage);
+  const reached = done ? ORDER.length : (idx >= 0 ? idx : 0);
   ORDER.forEach((id,i) => {
     const li = $('st-'+id); if(!li) return;
     li.classList.toggle('done', i < reached || done);
@@ -227,6 +236,7 @@ async function start(){
     model: $('model').value,
     offline: $('offline').checked,
     inject_false_claim: $('inject').checked,
+    judge: $('judge').checked,
   };
   $('run-btn').disabled = true;
   let res;
@@ -236,11 +246,12 @@ async function start(){
 
   // set up run view
   $('run-topic').textContent = payload.topic;
-  $('run-config').textContent = (payload.offline ? 'offline demo' : `${payload.source} · ${payload.model}`);
+  $('run-config').textContent = (payload.offline ? 'offline demo' : `${payload.source} · ${payload.model}`)
+    + (payload.judge ? ' · judge' : '');
   $('summary').classList.remove('show'); $('summary').innerHTML='';
   $('err-slot').innerHTML=''; $('actions').style.display='none';
   $('frame-wrap').classList.remove('show');
-  buildStages(); paintStages('plan', false);
+  buildStages(payload.judge); paintStages('plan', false);
   show('run');
 
   startTs = Date.now();
@@ -253,7 +264,7 @@ async function tick(runId){
   let s;
   try { s = await (await fetch('/api/status?id='+encodeURIComponent(runId))).json(); }
   catch(e){ return; }
-  paintStages(s.stage, s.done);
+  paintStages(s.stage, s.done && !s.error);
   for (const [k,v] of Object.entries(s.details||{})){
     const el = $('detail-'+k); if(el){ el.textContent = v; el.classList.add('show'); }
   }

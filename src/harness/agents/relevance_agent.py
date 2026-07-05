@@ -18,7 +18,7 @@ import logging
 
 from ..compaction import batches_by_budget, rank_papers
 from ..schemas import PaperRef
-from ..utils.json_utils import call_json
+from ..utils.json_utils import call_json, extract_json
 from ..utils.prompt_format import _paper_line, render_marker, render_paper_lines
 
 
@@ -77,17 +77,35 @@ class RelevanceAgent:
         if not batch:
             return []
         try:
-            data = call_json(
-                self.llm,
-                lambda retry: self._prompt(topic, batch, retry),
-                logger=self.logger,
-                stage="RelevanceAgent",
-            )
+            data = self._call_bounded_json(topic, batch)
             relevant = {str(x) for x in data.get("relevant_ids", [])}
             return [p for p in batch if p.paper_id in relevant]
         except Exception as exc:
             self.logger.warning("RelevanceAgent kept batch of %d (filter failed: %s).", len(batch), exc)
             return list(batch)
+
+    def _call_bounded_json(self, topic: str, batch: list[PaperRef]) -> dict:
+        prompt = self._prompt(topic, batch, retry=False)
+        if hasattr(self.llm, "complete"):
+            response = self.llm.complete(
+                messages=[
+                    {
+                        "role": "system",
+                        "content": "You are a fast paper relevance classifier. Return JSON only.",
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.0,
+                max_tokens=600,
+                extra={"thinking_mode": False},
+            )
+            return extract_json(response.content)
+        return call_json(
+            self.llm,
+            lambda retry: self._prompt(topic, batch, retry),
+            logger=self.logger,
+            stage="RelevanceAgent",
+        )
 
     @staticmethod
     def _prompt(topic: str, papers: list[PaperRef], retry: bool) -> str:

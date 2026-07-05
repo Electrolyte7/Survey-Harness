@@ -47,6 +47,10 @@ class TaxonomyAgent:
                 lambda retry: self._prompt(card_list, topic, retry),
                 logger=self.logger,
                 stage="TaxonomyAgent",
+                system="Organize evidence-grounded paper cards into compact taxonomy JSON.",
+                temperature=0.0,
+                max_tokens=1600,
+                extra={"thinking_mode": False},
             )
             data.setdefault("topic", topic)
             result = TaxonomyResult.model_validate(data)
@@ -84,6 +88,10 @@ class TaxonomyAgent:
                 lambda retry: self._merge_prompt(partials, topic, retry),
                 logger=self.logger,
                 stage="TaxonomyMerge",
+                system="Merge taxonomy JSON fragments. Return JSON only.",
+                temperature=0.0,
+                max_tokens=1600,
+                extra={"thinking_mode": False},
             )
             data.setdefault("topic", topic)
             result = TaxonomyResult.model_validate(data)

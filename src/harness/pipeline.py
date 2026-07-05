@@ -5,6 +5,8 @@ from dataclasses import replace
 from typing import Callable, TypeVar
 
 from .agents.card_agent import CardAgent
+from .agents.figures import FigureAgent
+from .agents.overview_image import OverviewImageAgent
 from .agents.planner import PlannerAgent
 from .agents.relevance_agent import RelevanceAgent
 from .agents.taxonomy_agent import TaxonomyAgent
@@ -12,9 +14,11 @@ from .agents.verifier_agent import VerifierAgent
 from .agents.writer_agent import WriterAgent
 from .compaction import block_budget, fit_to_budget, rank_evidence
 from .config import Settings, load_settings
+from .citation_audit import audit_evidence_citations, render_references_bib, render_references_csl
 from .discovery import discover
 from .enrichment import enrich_citations
 from .evidence import build_evidence_bank
+from .judge_eval import evaluate_survey_artifacts, render_judge_markdown
 from .llm.intern_s2 import InternS2Client
 from .llm.mock import MockLLM
 from .llm.pool import InternS2ClientPool
@@ -25,6 +29,8 @@ from .schemas import (
     Claim,
     Discovery,
     Evidence,
+    FigureCollection,
+    OverviewImage,
     PlanOutput,
     SurveyDraft,
     SurveySection,
@@ -75,6 +81,7 @@ class HarnessPipeline:
     ) -> None:
         self.settings = settings or load_settings()
         self.offline = offline
+        self.force_mock = force_mock
         # --mock (force_mock) implies an offline SOURCE too, so a mock run never
         # unexpectedly hits the live Sciverse API just because a token is set.
         self._source_offline = offline or force_mock
@@ -87,6 +94,17 @@ class HarnessPipeline:
         self.logger = setup_logger(self.settings.log_dir / "run.log")
         self.llm = self._build_llm(force_mock=force_mock or offline)
         self.planner = PlannerAgent(llm=self.llm, logger=self.logger)
+        self.figure_agent = FigureAgent(
+            output_dir=self.settings.output_dir,
+            force_mock=self._source_offline,
+            logger=self.logger,
+        )
+        self.overview_image_agent = OverviewImageAgent(
+            output_dir=self.settings.output_dir,
+            force_mock=self._source_offline,
+            settings=self.settings,
+            logger=self.logger,
+        )
 
     def _build_llm(self, force_mock: bool):
         if force_mock:
@@ -223,6 +241,32 @@ class HarnessPipeline:
         write_json(self._p("taxonomy.json"), taxonomy.model_dump())
         return taxonomy
 
+    # --------------------------------------------------------------- figures
+    def run_figures(
+        self,
+        topic: str,
+        *,
+        discovery: Discovery | None = None,
+        evidences: list[Evidence] | None = None,
+        taxonomy: TaxonomyResult | None = None,
+        cards: Cards | None = None,
+    ) -> FigureCollection:
+        discovery = discovery or self._load_discovery()
+        evidences = evidences if evidences is not None else self._load_evidence()
+        taxonomy = taxonomy or self._load_taxonomy()
+        cards = cards or self._load_cards()
+        self.logger.info("Stage figures")
+        self.figure_agent.clear_figures_dir()
+        figures = self.figure_agent.extract_and_select(
+            topic=topic,
+            discovery=discovery,
+            evidences=evidences,
+            taxonomy=taxonomy,
+            cards=cards,
+        )
+        write_json(self._p("figures.json"), figures.model_dump())
+        return figures
+
     # ----------------------------------------------------------------- write
     def run_write(
         self,
@@ -332,6 +376,61 @@ class HarnessPipeline:
         write_json(self._p("verified.json"), verified.model_dump())
         return verified
 
+    # --------------------------------------------------------------- overview
+    def run_overview(
+        self,
+        topic: str,
+        *,
+        taxonomy: TaxonomyResult | None = None,
+        cards: Cards | None = None,
+        verified: VerifiedSurvey | None = None,
+        figures: FigureCollection | None = None,
+    ) -> OverviewImage:
+        taxonomy = taxonomy or self._load_taxonomy()
+        cards = cards or self._load_cards()
+        verified = verified or self._load_verified()
+        figures = figures if figures is not None else self._load_figures_optional()
+        self.logger.info("Stage overview")
+        overview = self.overview_image_agent.generate(
+            topic=topic,
+            taxonomy=taxonomy,
+            cards=cards,
+            verified=verified,
+            figures=figures,
+        )
+        write_json(self._p("overview_image.json"), overview.model_dump())
+        return overview
+
+    # ------------------------------------------------------------ citation audit
+    def run_citation_audit(
+        self,
+        topic: str,
+        *,
+        discovery: Discovery | None = None,
+        evidences: list[Evidence] | None = None,
+        verified: VerifiedSurvey | None = None,
+    ) -> dict[str, str]:
+        discovery = discovery or self._load_discovery()
+        evidences = evidences if evidences is not None else self._load_evidence()
+        verified = verified or self._load_verified()
+        self.logger.info("Stage citation-audit")
+        report = audit_evidence_citations(discovery, evidences, verified)
+        references = report["references"]
+        audit_path = self._p("citation_audit.json")
+        refs_json_path = self._p("references.json")
+        refs_bib_path = self._p("references.bib")
+        refs_csl_path = self._p("references.csl.json")
+        write_json(audit_path, report)
+        write_json(refs_json_path, references)
+        write_text(refs_bib_path, render_references_bib(references))
+        write_json(refs_csl_path, render_references_csl(references))
+        return {
+            "citation_audit": str(audit_path),
+            "references_json": str(refs_json_path),
+            "references_bib": str(refs_bib_path),
+            "references_csl_json": str(refs_csl_path),
+        }
+
     # ---------------------------------------------------------------- render
     def run_render(
         self,
@@ -342,12 +441,16 @@ class HarnessPipeline:
         taxonomy: TaxonomyResult | None = None,
         verified: VerifiedSurvey | None = None,
         evidences: list[Evidence] | None = None,
+        figures: FigureCollection | None = None,
+        overview: OverviewImage | None = None,
     ) -> dict[str, str]:
         discovery = discovery or self._load_discovery()
         cards = cards or self._load_cards()
         taxonomy = taxonomy or self._load_taxonomy()
         verified = verified or self._load_verified()
         evidences = evidences if evidences is not None else self._load_evidence()
+        figures = figures if figures is not None else self._load_figures_optional()
+        overview = overview if overview is not None else self._load_overview_optional()
         self.logger.info("Stage render")
 
         title = verified.draft.title or f"{topic}: An Evidence-Grounded Survey"
@@ -355,10 +458,12 @@ class HarnessPipeline:
         html = render_html(
             title=title, subtitle=subtitle, discovery=discovery, cards=cards,
             taxonomy=taxonomy, verified=verified, evidences=evidences,
+            figures=figures, overview=overview, output_dir=self.settings.output_dir,
         )
         md = render_markdown(
             title=title, subtitle=subtitle, cards=cards,
             taxonomy=taxonomy, verified=verified, evidences=evidences,
+            figures=figures, overview=overview, output_dir=self.settings.output_dir,
         )
         html_path = self._p("report.html")
         md_path = self._p("report.md")
@@ -373,16 +478,60 @@ class HarnessPipeline:
         discovery = self.run_discover(topic, plan=plan)
         cards, evidences = self.run_cards(topic, discovery=discovery)
         taxonomy = self.run_taxonomy(topic, cards=cards)
+        figures = self.run_figures(
+            topic, discovery=discovery, evidences=evidences, taxonomy=taxonomy, cards=cards
+        )
         draft = self.run_write(
             topic, plan=plan, evidences=evidences, inject_false_claim=inject_false_claim
         )
         verified = self.run_verify(topic, draft=draft, evidences=evidences)
+        self.run_citation_audit(
+            topic, discovery=discovery, evidences=evidences, verified=verified
+        )
+        overview = self.run_overview(
+            topic, taxonomy=taxonomy, cards=cards, verified=verified, figures=figures
+        )
         paths = self.run_render(
             topic, discovery=discovery, cards=cards, taxonomy=taxonomy,
-            verified=verified, evidences=evidences,
+            verified=verified, evidences=evidences, figures=figures, overview=overview,
         )
         self.logger.info("Pipeline complete: %s", paths)
         return paths
+
+    # ---------------------------------------------------------------- judge
+    def run_judge(self, topic: str) -> dict[str, str]:
+        self.logger.info("Stage judge")
+        try:
+            result = evaluate_survey_artifacts(run_dir=self.settings.output_dir, topic=topic)
+        except Exception as exc:
+            self.logger.warning("Judge evaluation failed; writing failure report: %s", exc)
+            result = {
+                "ok": False,
+                "topic": topic,
+                "run_dir": str(self.settings.output_dir),
+                "loaded_artifacts": [],
+                "error_type": exc.__class__.__name__,
+                "message": str(exc),
+                "judge": {
+                    "model": self.settings.openai_image_response_model,
+                    "overall_score": "n/a",
+                    "rubric_scores": {},
+                    "findings": [
+                        {
+                            "severity": "warning",
+                            "category": "judge",
+                            "message": str(exc),
+                        }
+                    ],
+                    "repair_actions": ["Fix judge API credentials or retry the judge stage."],
+                },
+            }
+        json_path = self._p("judge_report.json")
+        md_path = self._p("judge_report.md")
+        write_json(json_path, result)
+        write_text(md_path, render_judge_markdown(result))
+        self.logger.info("Wrote %s and %s", json_path, md_path)
+        return {"judge_json": str(json_path), "judge_markdown": str(md_path)}
 
     # --------------------------------------------------------------- loaders
     def _load_plan(self, topic: str) -> PlanOutput:
@@ -401,11 +550,37 @@ class HarnessPipeline:
     def _load_taxonomy(self) -> TaxonomyResult:
         return TaxonomyResult.model_validate(read_json(self._require("taxonomy.json", "taxonomy")))
 
+    def _load_figures(self) -> FigureCollection:
+        return FigureCollection.model_validate(read_json(self._require("figures.json", "figures")))
+
     def _load_draft(self) -> SurveyDraft:
         return SurveyDraft.model_validate(read_json(self._require("draft.json", "write")))
 
     def _load_verified(self) -> VerifiedSurvey:
         return VerifiedSurvey.model_validate(read_json(self._require("verified.json", "verify")))
+
+    def _load_overview(self) -> OverviewImage:
+        return OverviewImage.model_validate(read_json(self._require("overview_image.json", "overview")))
+
+    def _load_figures_optional(self) -> FigureCollection | None:
+        path = self._p("figures.json")
+        if not path.exists():
+            return None
+        try:
+            return FigureCollection.model_validate(read_json(path))
+        except Exception as exc:
+            self.logger.warning("Could not load figures.json; skipping figures: %s", exc)
+            return None
+
+    def _load_overview_optional(self) -> OverviewImage | None:
+        path = self._p("overview_image.json")
+        if not path.exists():
+            return None
+        try:
+            return OverviewImage.model_validate(read_json(path))
+        except Exception as exc:
+            self.logger.warning("Could not load overview_image.json; skipping overview: %s", exc)
+            return None
 
     def _load_evidence(self) -> list[Evidence]:
         return [Evidence.model_validate(row) for row in read_jsonl(self._require("evidence.jsonl", "cards"))]

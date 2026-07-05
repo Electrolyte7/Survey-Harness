@@ -24,6 +24,7 @@ from .schemas import Evidence, PaperRef
 from .skills.adapters.arxiv import ArxivClient
 from .skills.adapters.mineru import MinerUClient
 from .skills.adapters.sciverse import SciverseClient
+from .utils.authors import dedupe_authors
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "world_models.json"
 
@@ -145,7 +146,9 @@ class SciverseSource:
         return list(by_key.values())
 
     def _to_paper_ref(self, meta: dict[str, Any], query: str) -> PaperRef:
-        authors = [a.get("name", "") for a in (meta.get("author") or []) if a.get("name")]
+        authors = dedupe_authors(
+            [a.get("name", "") for a in (meta.get("author") or []) if a.get("name")]
+        )
         year = meta.get("publication_published_year")
         title = meta.get("title", "")
         doi = meta.get("doi") or ""
@@ -347,7 +350,7 @@ class ArxivSource:
         return list(by_key.values())
 
     def _to_paper_ref(self, paper: dict[str, Any], query: str) -> PaperRef:
-        authors = [a for a in (paper.get("authors") or []) if a]
+        authors = dedupe_authors([a for a in (paper.get("authors") or []) if a])
         published = paper.get("published") or paper.get("updated") or ""
         year = _year_from_iso(published)
         title = paper.get("title", "")
