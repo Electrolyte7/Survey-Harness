@@ -128,6 +128,34 @@ def test_generate_research_figure_can_use_images_generation_endpoint(tmp_path: P
     assert "scientific figure" in call["json"]["prompt"].lower()
 
 
+def test_generate_research_figure_accepts_base_url_with_v1_prefix(tmp_path: Path) -> None:
+    session = FakeSession(
+        FakeResponse(
+            200,
+            {
+                "data": [
+                    {
+                        "b64_json": base64.b64encode(b"fake-png").decode("ascii"),
+                    }
+                ]
+            },
+        )
+    )
+    client = ResearchImageClient(
+        api_base_url="https://image.wucur.com/v1",
+        api_key="unit-test-key",
+        image_model="gpt-image-2",
+        output_dir=tmp_path,
+        api_style="images",
+        session=session,
+    )
+
+    result = client.generate_research_figure({"prompt": "A small taxonomy diagram."})
+
+    assert result["ok"] is True
+    assert session.calls[0]["url"] == "https://image.wucur.com/v1/images/generations"
+
+
 def test_generate_research_figure_downloads_url_image_response(tmp_path: Path) -> None:
     session = FakeSession(
         FakeResponse(200, {"data": [{"url": "https://cdn.example/figure.png"}]}),

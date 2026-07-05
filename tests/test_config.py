@@ -58,6 +58,7 @@ def _no_dotenv(monkeypatch) -> None:
     monkeypatch.delenv("INTERN_API_KEY", raising=False)
     monkeypatch.delenv("INTERN_S2_API_KEYS", raising=False)
     monkeypatch.delenv("INTERN_S2_MAX_CONCURRENCY", raising=False)
+    monkeypatch.delenv("DISCOVERY_QUERY_LIMIT", raising=False)
 
 
 def test_load_settings_parses_and_dedupes_multiple_intern_keys(monkeypatch) -> None:
@@ -109,3 +110,12 @@ def test_load_settings_no_keys_yields_empty_list(monkeypatch) -> None:
     assert settings.intern_api_keys == []
     assert settings.intern_api_key is None
     assert settings.intern_max_concurrency == 1
+
+
+def test_load_settings_reads_discovery_query_limit(monkeypatch) -> None:
+    _no_dotenv(monkeypatch)
+    monkeypatch.setenv("DISCOVERY_QUERY_LIMIT", "9")
+
+    settings = config.load_settings()
+
+    assert settings.discovery_query_limit == 9

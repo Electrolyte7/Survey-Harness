@@ -133,7 +133,8 @@ class SciverseSource:
                 continue
             for meta in res.get("results", []):
                 ref = self._to_paper_ref(meta, query)
-                key = ref.doc_id or ref.unique_id or ref.title.lower()
+                title_key = re.sub(r"[^a-z0-9]+", " ", ref.title.lower()).strip()
+                key = title_key or ref.doc_id or ref.unique_id
                 if not key:
                     continue
                 if key in by_key:

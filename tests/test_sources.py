@@ -102,6 +102,35 @@ def test_sciverse_search_maps_metadata_and_dedupes_across_queries() -> None:
     assert session.calls[0]["url"] == "https://api.sciverse.space/meta-search"
 
 
+def test_sciverse_search_dedupes_same_title_across_distinct_dois() -> None:
+    results = {
+        "results": [
+            {
+                "unique_id": "u1",
+                "doc_id": "",
+                "title": "World Action Models: A Survey",
+                "author": [{"name": "Qiuhong Shen"}],
+                "publication_published_year": 2026,
+                "doi": "10.48550/arxiv.2606.20781",
+            },
+            {
+                "unique_id": "u2",
+                "doc_id": "",
+                "title": "World Action Models: A Survey",
+                "author": [{"name": "Qiuhong Shen"}],
+                "publication_published_year": 2026,
+                "doi": "10.20944/preprints202606.1403.v1",
+            },
+        ]
+    }
+    source, _ = _sciverse_source({"meta-search": results})
+
+    refs = source.search_papers(["world models"], limit=10)
+
+    assert len(refs) == 1
+    assert refs[0].title == "World Action Models: A Survey"
+
+
 def test_sciverse_evidence_filters_hits_by_doc_id() -> None:
     routes = {
         "content": {"text": "Full text opening about the environment model.", "more": False},

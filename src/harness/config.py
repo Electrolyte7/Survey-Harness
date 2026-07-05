@@ -24,6 +24,7 @@ class Settings:
     sciverse_api_token: str | None = None
     survey_lang: str = "en"
     discover_max_papers: int = 30
+    discovery_query_limit: int = 8
     evidence_top_k: int = 6
     # All configured Intern-S2 keys (intern_api_key is always keys[0], kept for
     # backward compat). Multiple keys let concurrent stages round-robin load
@@ -88,6 +89,7 @@ def load_settings() -> Settings:
         sciverse_api_token=os.getenv("SCIVERSE_API_TOKEN") or None,
         survey_lang=os.getenv("SURVEY_LANG") or "en",
         discover_max_papers=int(os.getenv("DISCOVER_MAX_PAPERS") or "30"),
+        discovery_query_limit=int(os.getenv("DISCOVERY_QUERY_LIMIT") or "8"),
         evidence_top_k=int(os.getenv("EVIDENCE_TOP_K") or "6"),
         intern_api_keys=all_keys,
         # Default: single-key runs stay sequential; multi-key runs parallelize

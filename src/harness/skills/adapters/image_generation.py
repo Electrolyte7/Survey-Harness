@@ -31,11 +31,13 @@ class ResearchImageClient:
         self.response_model = response_model or os.getenv("OPENAI_IMAGE_RESPONSE_MODEL", "gpt-5.5")
         self.image_model = image_model or os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2")
         self.output_dir = Path(output_dir or os.getenv("IMAGE_ARTIFACT_DIR", ".harness/artifacts/images"))
-        self.timeout = timeout or int(os.getenv("OPENAI_IMAGE_TIMEOUT_SECONDS", "120"))
+        self.timeout = timeout or int(os.getenv("OPENAI_IMAGE_TIMEOUT_SECONDS") or os.getenv("OPENAI_IMAGE_TIMEOUT") or "120")
         self.api_style = (api_style or os.getenv("OPENAI_IMAGE_API_STYLE") or "responses").strip().lower()
         self.image_response_format = (
             image_response_format or os.getenv("OPENAI_IMAGE_RESPONSE_FORMAT") or "b64_json"
         ).strip()
+        self.default_size = os.getenv("OPENAI_IMAGE_SIZE") or "1024x1024"
+        self.default_quality = os.getenv("OPENAI_IMAGE_QUALITY") or "auto"
         self.session = session or requests.Session()
 
     def generate_research_figure(self, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -112,7 +114,7 @@ class ResearchImageClient:
             "Content-Type": "application/json",
         }
         response = self.session.post(
-            f"{self.api_base_url}/v1/responses",
+            _api_url(self.api_base_url, "responses"),
             headers=headers,
             json=payload,
             timeout=self.timeout,
@@ -120,7 +122,7 @@ class ResearchImageClient:
         if response.status_code in {429, 500, 502, 503, 504}:
             time.sleep(2)
             response = self.session.post(
-                f"{self.api_base_url}/v1/responses",
+                _api_url(self.api_base_url, "responses"),
                 headers=headers,
                 json=payload,
                 timeout=self.timeout,
@@ -134,7 +136,7 @@ class ResearchImageClient:
         files = _image_files(image_path) if image_path else None
         body_key = "data" if files else "json"
         response = self.session.post(
-            f"{self.api_base_url}/v1/images/{endpoint}",
+            _api_url(self.api_base_url, f"images/{endpoint}"),
             headers=headers,
             **{body_key: payload},
             files=files,
@@ -143,7 +145,7 @@ class ResearchImageClient:
         if response.status_code in {429, 500, 502, 503, 504}:
             time.sleep(2)
             response = self.session.post(
-                f"{self.api_base_url}/v1/images/{endpoint}",
+                _api_url(self.api_base_url, f"images/{endpoint}"),
                 headers=headers,
                 **{body_key: payload},
                 files=files,
@@ -270,8 +272,8 @@ def _responses_payload(
         "tools": [
             {
                 "type": "image_generation",
-                "model": image_model,
-                "size": arguments.get("size", "1024x1024"),
+            "model": image_model,
+            "size": arguments.get("size", os.getenv("OPENAI_IMAGE_SIZE") or "1024x1024"),
             }
         ],
     }
@@ -279,6 +281,14 @@ def _responses_payload(
         if arguments.get(key):
             payload["tools"][0][key] = arguments[key]
     return payload
+
+
+def _api_url(api_base_url: str, path: str) -> str:
+    base = api_base_url.rstrip("/")
+    suffix = path.lstrip("/")
+    if base.endswith("/v1"):
+        return f"{base}/{suffix}"
+    return f"{base}/v1/{suffix}"
 
 
 def _images_payload(
@@ -291,8 +301,8 @@ def _images_payload(
         "model": image_model,
         "prompt": prompt,
         "n": str(arguments.get("n") or "1"),
-        "size": arguments.get("size", "1024x1024"),
-        "quality": arguments.get("quality") or "auto",
+        "size": arguments.get("size") or os.getenv("OPENAI_IMAGE_SIZE") or "1024x1024",
+        "quality": arguments.get("quality") or os.getenv("OPENAI_IMAGE_QUALITY") or "auto",
         "response_format": arguments.get("response_format") or response_format,
     }
     if arguments.get("background"):

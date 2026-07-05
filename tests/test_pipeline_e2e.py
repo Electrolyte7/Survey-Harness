@@ -4,6 +4,7 @@ import json
 
 from src.harness import config
 from src.harness.pipeline import HarnessPipeline
+from src.harness.schemas import PlanOutput
 
 
 def _offline_pipeline(tmp_path, monkeypatch) -> HarnessPipeline:
@@ -17,6 +18,28 @@ def _offline_pipeline(tmp_path, monkeypatch) -> HarnessPipeline:
     monkeypatch.delenv("INTERN_S2_API_KEYS", raising=False)
     monkeypatch.delenv("SCIVERSE_API_TOKEN", raising=False)
     return HarnessPipeline(offline=True)
+
+
+def test_run_discover_caps_planner_query_fanout(tmp_path, monkeypatch) -> None:
+    pipeline = _offline_pipeline(tmp_path, monkeypatch)
+    object.__setattr__(pipeline.settings, "discovery_query_limit", 3)
+    seen = {}
+
+    class CapturingSource:
+        def search_papers(self, queries, limit):
+            seen["queries"] = list(queries)
+            return []
+
+    pipeline._cached_source = CapturingSource()
+    plan = PlanOutput(
+        topic="World Models",
+        search_queries=["q1", "q2", "q2", "q3", "q4", "q5"],
+        outline=["Intro"],
+    )
+
+    pipeline.run_discover("World Models", plan=plan)
+
+    assert seen["queries"] == ["q1", "q2", "q3"]
 
 
 def test_run_all_offline_produces_report_and_artifacts(tmp_path, monkeypatch) -> None:

@@ -160,9 +160,15 @@ class HarnessPipeline:
         topic_str = plan.topic or topic
 
         # 1. Retrieve a wide candidate pool (search + dedupe).
+        queries = _bounded_queries(plan.search_queries, topic_str, self.settings.discovery_query_limit)
+        if len(queries) < len(plan.search_queries):
+            self.logger.warning(
+                "Discovery query fanout capped from %d to %d to protect live source quotas.",
+                len(plan.search_queries), len(queries),
+            )
         pool = discover(
             topic=topic_str,
-            queries=plan.search_queries,
+            queries=queries,
             source=source,
             max_papers=target * 2,
             logger=self.logger,
@@ -485,3 +491,18 @@ class HarnessPipeline:
                 f"(or `--stage all`)."
             )
         return path
+
+
+def _bounded_queries(queries: list[str], topic: str, limit: int) -> list[str]:
+    seen = set()
+    bounded = []
+    for query in queries or [topic]:
+        cleaned = " ".join(str(query).split())
+        key = cleaned.lower()
+        if not cleaned or key in seen:
+            continue
+        seen.add(key)
+        bounded.append(cleaned)
+        if len(bounded) >= max(1, limit):
+            break
+    return bounded or [topic]
