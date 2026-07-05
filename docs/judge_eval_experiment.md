@@ -19,7 +19,7 @@ The judge client reads `.env` in this order:
 
 - `JUDGE_API_BASE_URL`, otherwise `OPENAI_IMAGE_API_BASE_URL`
 - `JUDGE_API_KEY`, otherwise `OPENAI_IMAGE_API_KEY`
-- `JUDGE_MODEL`, otherwise `OPENAI_IMAGE_RESPONSE_MODEL`, otherwise `gpt-5.5`
+- `JUDGE_MODEL`, otherwise `gpt-5.5`
 
 The current AGI API endpoint responded at:
 
@@ -41,8 +41,8 @@ gpt-image-2
 
 Recommended use:
 
-- `gpt-5.4-mini` for quick smoke evaluation.
 - `gpt-5.5` for final judge reports.
+- `gpt-5.4-mini` only for quick smoke evaluation while tuning prompts.
 
 ## CLI
 
@@ -60,6 +60,24 @@ python scripts\judge_eval.py --model gpt-5.4-mini run `
   --topic "World Models" `
   --output D:\hack_codex\eval_runs\evidence_grounded_world_models\judge_gpt54mini.json
 ```
+
+Run the normal task and automatically write judge reports after artifacts are produced:
+
+```powershell
+python run_pipeline.py --topic "World Models" --mock --judge
+```
+
+Or enable automatic post-task evaluation by environment:
+
+```powershell
+$env:JUDGE_AUTO_EVAL='1'
+python run_pipeline.py --topic "World Models"
+```
+
+Reports are written into the active output directory:
+
+- `judge_report.json`
+- `judge_report.md`
 
 ## Branch Smoke Results
 
@@ -87,3 +105,15 @@ Then judged it with `gpt-5.4-mini`. The judge returned:
 - Suggested concrete repair actions.
 
 This is a useful signal for our harness because it checks the same things we care about: evidence chain quality, citation support, synthesis, and table quality.
+
+## Current Design Choice
+
+Generation remains on Intern-S2. Evaluation uses a separate OpenAI-compatible judge model, defaulting to `gpt-5.5`, to reduce self-evaluation bias.
+
+The implementation absorbs:
+
+- ALCE/AIS: deterministic citation id and source-link precheck before LLM judging.
+- G-Eval: rubric-based evaluation over custom dimensions.
+- Prometheus: explicit 1-5 score scale plus feedback and repair actions.
+
+The judge is not a skill. It is a post-task evaluator that runs after artifacts are written.

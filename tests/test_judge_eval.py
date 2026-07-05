@@ -7,8 +7,11 @@ from typing import Any
 from src.harness.judge_eval import (
     OpenAICompatibleJudgeClient,
     build_survey_judge_payload,
+    citation_precheck,
+    evaluate_and_write_survey_artifacts,
     evaluate_survey_artifacts,
     parse_judge_json,
+    render_judge_markdown,
 )
 
 
@@ -93,6 +96,7 @@ def test_build_survey_judge_payload_mentions_evidence_and_matrix_checks() -> Non
     assert "literature matrix" in payload["system"].lower()
     assert "LLM agents for literature review" in payload["user"]
     assert "E001" in payload["user"]
+    assert "citation_precheck" in payload["user"]
 
 
 def test_parse_judge_json_accepts_fenced_json() -> None:
@@ -128,3 +132,67 @@ def test_evaluate_survey_artifacts_loads_known_files(tmp_path: Path) -> None:
     assert result["ok"] is True
     assert result["judge"]["overall_score"] == 4
     assert result["loaded_artifacts"] == ["plan", "draft", "evidence", "literature_matrix"]
+    assert result["precheck"]["citation_link_precision"] == 1.0
+
+
+def test_citation_precheck_flags_unknown_citations_and_matrix_gaps() -> None:
+    result = citation_precheck(
+        {
+            "draft": "Supported [E001]. Missing [E999].",
+            "evidence": [{"evidence_id": "E001", "text": "Supported."}],
+            "literature_matrix": {
+                "rows": [
+                    {"source_ref": "doi:10/x", "evidence_ids": ["E001"]},
+                    {"source_ref": "", "evidence_ids": []},
+                ]
+            },
+        }
+    )
+
+    assert result["citation_link_precision"] == 0.5
+    assert result["unknown_citation_ids"] == ["E999"]
+    assert result["matrix_rows_missing_source"] == [1]
+    assert result["matrix_rows_missing_evidence_ids"] == [1]
+
+
+def test_evaluate_and_write_survey_artifacts_writes_json_and_markdown(tmp_path: Path) -> None:
+    (tmp_path / "plan.json").write_text(json.dumps({"outline": ["A"]}), encoding="utf-8")
+    (tmp_path / "report.md").write_text("# Survey\nClaim [E001]", encoding="utf-8")
+    (tmp_path / "evidence.jsonl").write_text('{"evidence_id":"E001","text":"Claim"}\n', encoding="utf-8")
+    session = FakeSession()
+    client = OpenAICompatibleJudgeClient(
+        api_base_url="https://agiapi.cloud",
+        api_key="unit-test-key",
+        model="gpt-5.5",
+        session=session,
+    )
+
+    result = evaluate_and_write_survey_artifacts(run_dir=tmp_path, topic="World Models", client=client)
+
+    assert result["ok"] is True
+    assert (tmp_path / "judge_report.json").exists()
+    assert (tmp_path / "judge_report.md").exists()
+    markdown = (tmp_path / "judge_report.md").read_text(encoding="utf-8")
+    assert "# Judge Report" in markdown
+    assert "Overall Score: 4/5" in markdown
+
+
+def test_render_judge_markdown_includes_precheck_and_repairs() -> None:
+    markdown = render_judge_markdown(
+        {
+            "topic": "World Models",
+            "judge": {
+                "overall_score": 2,
+                "rubric_scores": {"citation_support": 1},
+                "findings": [{"severity": "high", "category": "citation_support", "message": "Bad cite"}],
+                "repair_actions": ["rewrite unsupported claim"],
+                "model": "gpt-5.5",
+            },
+            "precheck": {"citation_link_precision": 0.5, "unknown_citation_ids": ["E404"]},
+        }
+    )
+
+    assert "gpt-5.5" in markdown
+    assert "citation_support" in markdown
+    assert "E404" in markdown
+    assert "rewrite unsupported claim" in markdown

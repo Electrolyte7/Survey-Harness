@@ -42,7 +42,7 @@ class OpenAICompatibleJudgeClient:
             or "https://api.openai.com"
         ).rstrip("/")
         self.api_key = api_key or os.getenv("JUDGE_API_KEY") or os.getenv("OPENAI_IMAGE_API_KEY") or os.getenv("OPENAI_API_KEY")
-        self.model = model or os.getenv("JUDGE_MODEL") or os.getenv("OPENAI_IMAGE_RESPONSE_MODEL") or "gpt-5.5"
+        self.model = model or os.getenv("JUDGE_MODEL") or "gpt-5.5"
         self.timeout = timeout or int(os.getenv("JUDGE_TIMEOUT_SECONDS") or os.getenv("OPENAI_IMAGE_TIMEOUT_SECONDS") or "120")
         self.session = session or requests.Session()
 
@@ -96,8 +96,10 @@ def build_survey_judge_payload(
     rubric: dict[str, str] | None = None,
 ) -> dict[str, str]:
     rubric = rubric or DEFAULT_RUBRIC
+    artifacts = dict(artifacts)
+    artifacts.setdefault("citation_precheck", citation_precheck(artifacts))
     rubric_lines = "\n".join(f"- {name}: {description}" for name, description in rubric.items())
-    system = f"""You are a strict academic literature review evaluator.
+    system = f"""You are a strict academic literature review evaluator following G-Eval, Prometheus-style 1-5 rubric grading, and ALCE/AIS-style attribution checks.
 Score only from the provided artifacts. Do not use outside knowledge.
 Evaluate with this rubric:
 {rubric_lines}
@@ -109,6 +111,7 @@ Return JSON with:
 - repair_actions: list of concrete actions such as re-retrieve, add evidence, rewrite claim, fix citation, rebuild literature matrix
 
 Use citation_support and source_relevance checks before judging prose quality.
+Use the citation_precheck as deterministic evidence, but still judge semantic support from the cited snippets.
 For literature matrix checks, verify each important row has source_ref/evidence_ids and meaningful non-empty columns."""
     user = json.dumps(
         {
@@ -128,6 +131,9 @@ def evaluate_survey_artifacts(
     client: OpenAICompatibleJudgeClient | None = None,
 ) -> dict[str, Any]:
     artifacts = load_survey_artifacts(run_dir)
+    loaded_artifacts = list(artifacts.keys())
+    precheck = citation_precheck(artifacts)
+    artifacts["citation_precheck"] = precheck
     payload = build_survey_judge_payload(topic=topic, artifacts=artifacts)
     judge = (client or OpenAICompatibleJudgeClient()).judge_json(
         system=payload["system"],
@@ -137,9 +143,94 @@ def evaluate_survey_artifacts(
         "ok": True,
         "topic": topic,
         "run_dir": str(run_dir),
-        "loaded_artifacts": list(artifacts.keys()),
+        "loaded_artifacts": loaded_artifacts,
+        "precheck": precheck,
         "judge": judge,
     }
+
+
+def evaluate_and_write_survey_artifacts(
+    *,
+    run_dir: Path,
+    topic: str,
+    client: OpenAICompatibleJudgeClient | None = None,
+) -> dict[str, Any]:
+    result = evaluate_survey_artifacts(run_dir=run_dir, topic=topic, client=client)
+    (run_dir / "judge_report.json").write_text(
+        json.dumps(result, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    (run_dir / "judge_report.md").write_text(render_judge_markdown(result), encoding="utf-8")
+    return result
+
+
+def citation_precheck(artifacts: dict[str, Any]) -> dict[str, Any]:
+    evidence_ids = _collect_evidence_ids(artifacts.get("evidence") or [])
+    cited_ids = _extract_citation_ids(str(artifacts.get("draft") or ""))
+    known = [citation for citation in cited_ids if citation in evidence_ids]
+    unknown = _dedupe([citation for citation in cited_ids if citation not in evidence_ids])
+    matrix_rows = _matrix_rows(artifacts.get("literature_matrix"))
+    missing_source_rows = [
+        index for index, row in enumerate(matrix_rows) if not _matrix_row_source(row)
+    ]
+    missing_evidence_rows = [
+        index for index, row in enumerate(matrix_rows) if not _matrix_row_evidence_ids(row)
+    ]
+    return {
+        "evidence_count": len(evidence_ids),
+        "citation_count": len(cited_ids),
+        "known_citation_count": len(known),
+        "unknown_citation_ids": unknown,
+        "citation_link_precision": (len(known) / len(cited_ids)) if cited_ids else 1.0,
+        "matrix_row_count": len(matrix_rows),
+        "matrix_rows_missing_source": missing_source_rows,
+        "matrix_rows_missing_evidence_ids": missing_evidence_rows,
+    }
+
+
+def render_judge_markdown(result: dict[str, Any]) -> str:
+    judge = result.get("judge") if isinstance(result.get("judge"), dict) else {}
+    precheck = result.get("precheck") if isinstance(result.get("precheck"), dict) else {}
+    lines = [
+        "# Judge Report",
+        "",
+        f"Topic: {result.get('topic', 'unknown')}",
+        f"Judge Model: {judge.get('model', 'unknown')}",
+        f"Overall Score: {judge.get('overall_score', 'n/a')}/5",
+        "",
+        "## Rubric Scores",
+        "",
+    ]
+    rubric_scores = judge.get("rubric_scores") if isinstance(judge.get("rubric_scores"), dict) else {}
+    if rubric_scores:
+        for key, value in rubric_scores.items():
+            lines.append(f"- {key}: {value}/5")
+    else:
+        lines.append("- No rubric scores returned.")
+    lines.extend(["", "## Deterministic Precheck", ""])
+    for key, value in precheck.items():
+        lines.append(f"- {key}: {value}")
+    lines.extend(["", "## Findings", ""])
+    findings = judge.get("findings") if isinstance(judge.get("findings"), list) else []
+    if findings:
+        for finding in findings:
+            if isinstance(finding, dict):
+                prefix = f"[{finding.get('severity', 'info')}]"
+                category = finding.get("category")
+                message = finding.get("message") or finding
+                lines.append(f"- {prefix} {category}: {message}")
+            else:
+                lines.append(f"- {finding}")
+    else:
+        lines.append("- No findings returned.")
+    lines.extend(["", "## Repair Actions", ""])
+    repairs = judge.get("repair_actions") if isinstance(judge.get("repair_actions"), list) else []
+    if repairs:
+        for item in repairs:
+            lines.append(f"- {item}")
+    else:
+        lines.append("- No repair actions returned.")
+    return "\n".join(lines) + "\n"
 
 
 def load_survey_artifacts(run_dir: Path) -> dict[str, Any]:
@@ -162,6 +253,56 @@ def load_survey_artifacts(run_dir: Path) -> dict[str, Any]:
         if (run_dir / audit_name).exists():
             artifacts[audit_name.removesuffix(".json")] = _read_json(run_dir / audit_name)
     return artifacts
+
+
+def _collect_evidence_ids(evidence: Any) -> set[str]:
+    ids = set()
+    if not isinstance(evidence, list):
+        return ids
+    for item in evidence:
+        if not isinstance(item, dict):
+            continue
+        for key in ["evidence_id", "id"]:
+            if item.get(key):
+                ids.add(str(item[key]))
+    return ids
+
+
+def _extract_citation_ids(text: str) -> list[str]:
+    ids = re.findall(r"\bE\d{3,}\b", text)
+    ids.extend(re.findall(r"\[([A-Za-z0-9_.:-]+#[0-9]+)\]", text))
+    return ids
+
+
+def _matrix_rows(matrix: Any) -> list[dict[str, Any]]:
+    if not isinstance(matrix, dict):
+        return []
+    rows = matrix.get("rows")
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+
+def _matrix_row_source(row: dict[str, Any]) -> str:
+    if row.get("source_ref"):
+        return str(row["source_ref"])
+    cells = row.get("cells")
+    if isinstance(cells, dict) and cells.get("Source"):
+        return str(cells["Source"])
+    return ""
+
+
+def _matrix_row_evidence_ids(row: dict[str, Any]) -> list[Any]:
+    value = row.get("evidence_ids")
+    return value if isinstance(value, list) else []
+
+
+def _dedupe(values: list[str]) -> list[str]:
+    seen = set()
+    result = []
+    for value in values:
+        if value not in seen:
+            seen.add(value)
+            result.append(value)
+    return result
 
 
 def parse_judge_json(content: str) -> dict[str, Any]:
