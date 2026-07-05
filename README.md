@@ -89,6 +89,35 @@ Candidates are then ranked to **balance quality and recency** (兼具质量与�
   covers both seminal high-impact work and the latest preprints. Tunable via the
   `RANK_*` env vars.
 
+### Context compaction (long-horizon scaling)
+
+Every LLM prompt is assembled against a **token budget**, so the pipeline scales
+to hundreds of papers without overflowing the model window — while staying a
+transparent no-op at today's scale. It is **budget-driven and dormant until
+needed**: below budget the full content passes and behavior is unchanged; above
+budget each stage ranks-then-trims and falls back to map-reduce, so a prompt can
+never exceed the budget. Dependency-light — a char-based token proxy
+(`len // 4`) and local lexical relevance, no tokenizer/embeddings/API.
+
+- **Writer** — each section gets its *own* most-relevant evidence (lexically
+  ranked against the section title, capped at `WRITER_EVIDENCE_TOP_K` and the
+  budget), instead of the same first-N rows for every section.
+- **Taxonomy** — one call when the cards fit; above budget it batches the cards,
+  builds a partial taxonomy per batch, then merges the partials into one.
+- **Relevance** — one call when candidates fit; above budget it reranks by topic
+  relevance, batches, and unions the kept ids (a whole-survey never-nuke guard
+  keeps all if the filter drops everything).
+- **Universal render guard** — evidence/paper blocks trim rows to fit the budget
+  as a final safety net.
+- **Rolling synthesis** (`WRITER_ROLLING_SYNTHESIS=true`, opt-in) — writes
+  sections sequentially, each seeing a compact summary of prior sections for
+  cross-section continuity.
+
+Tunable via `COMPACTION_ENABLED`, `LLM_PROMPT_BUDGET_TOKENS`,
+`WRITER_EVIDENCE_TOP_K`, `WRITER_ROLLING_SYNTHESIS`. When compaction activates
+it logs (e.g. `taxonomy: N cards exceed budget -> K batches + merge`), so the
+behavior is observable.
+
 ## Setup
 
 ```bash

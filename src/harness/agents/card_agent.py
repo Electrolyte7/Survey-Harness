@@ -25,7 +25,9 @@ class CardAgent:
         self.llm = llm
         self.logger = logger or logging.getLogger("survey_harness")
 
-    def build_card(self, paper: PaperRef, evidences: list[Evidence]) -> PaperCard:
+    def build_card(
+        self, paper: PaperRef, evidences: list[Evidence], budget: int | None = None
+    ) -> PaperCard:
         if not evidences:
             return self._fallback(paper, [], "no evidence available")
 
@@ -33,7 +35,7 @@ class CardAgent:
         try:
             data = call_json(
                 self.llm,
-                lambda retry: self._prompt(paper, evidences, retry),
+                lambda retry: self._prompt(paper, evidences, retry, budget),
                 logger=self.logger,
                 stage="CardAgent",
             )
@@ -79,13 +81,15 @@ class CardAgent:
         )
 
     @staticmethod
-    def _prompt(paper: PaperRef, evidences: list[Evidence], retry: bool) -> str:
+    def _prompt(
+        paper: PaperRef, evidences: list[Evidence], retry: bool, budget: int | None = None
+    ) -> str:
         retry_note = ""
         if retry:
             retry_note = (
                 "\nYour previous reply was not valid JSON. Reply with the JSON object ONLY.\n"
             )
-        evidence_block = render_evidence_block(evidences)
+        evidence_block = render_evidence_block(evidences, budget=budget)
         return f"""{render_marker("STAGE", "cards")}
 {render_marker("PAPER_ID", paper.paper_id)}
 {render_marker("TITLE", paper.title)}

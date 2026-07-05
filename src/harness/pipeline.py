@@ -10,6 +10,7 @@ from .agents.relevance_agent import RelevanceAgent
 from .agents.taxonomy_agent import TaxonomyAgent
 from .agents.verifier_agent import VerifierAgent
 from .agents.writer_agent import WriterAgent
+from .compaction import block_budget, fit_to_budget, rank_evidence
 from .config import Settings, load_settings
 from .discovery import discover
 from .enrichment import enrich_citations
@@ -54,6 +55,14 @@ WRITER_EVIDENCE_CAP = 12
 
 _T = TypeVar("_T")
 _R = TypeVar("_R")
+
+
+def _rolling_summary(sections: list, budget: int | None) -> str:
+    """A compact running summary of prior sections' claim sentences, trimmed to a
+    small budget — passed to the next section for continuity (rolling synthesis)."""
+    sentences = [c.sentence for s in sections for c in s.claims if c.sentence]
+    cap = min(budget or 1200, 1200)
+    return " ".join(fit_to_budget(sentences, lambda s: s, cap))
 
 
 class HarnessPipeline:
@@ -105,6 +114,14 @@ class HarnessPipeline:
     def _max_workers(self) -> int:
         return max(1, self.settings.intern_max_concurrency)
 
+    def _block_budget(self) -> int | None:
+        """Per-prompt dynamic-block token budget, or None when compaction is off.
+        Dormant below budget: stages only rank-trim / map-reduce once a block
+        would exceed this, so behavior at today's scale is unchanged."""
+        if not self.settings.compaction_enabled:
+            return None
+        return block_budget(self.settings.llm_prompt_budget_tokens)
+
     def _parallel_map(self, fn: Callable[[_T], _R], items: list[_T]) -> list[_R]:
         """Apply fn to items, concurrently when intern_max_concurrency > 1.
 
@@ -152,7 +169,7 @@ class HarnessPipeline:
 
         # 2. Drop off-topic papers (no cap yet — rank the whole relevant set).
         relevant = RelevanceAgent(llm=self.llm, logger=self.logger).filter(
-            topic_str, pool, max_keep=len(pool)
+            topic_str, pool, max_keep=len(pool), budget=self._block_budget()
         )
 
         # 3. Quality signal: real citation counts (live sources only; fail-open).
@@ -187,8 +204,10 @@ class HarnessPipeline:
         for e in evidences:
             by_paper.setdefault(e.paper_id, []).append(e)
         agent = CardAgent(llm=self.llm, logger=self.logger)
+        budget = self._block_budget()
         card_list = self._parallel_map(
-            lambda p: agent.build_card(p, by_paper.get(p.paper_id, [])), discovery.papers
+            lambda p: agent.build_card(p, by_paper.get(p.paper_id, []), budget=budget),
+            discovery.papers,
         )
         cards = Cards(topic=discovery.topic, cards=card_list)
         write_json(self._p("cards.json"), cards.model_dump())
@@ -198,7 +217,9 @@ class HarnessPipeline:
     def run_taxonomy(self, topic: str, cards: Cards | None = None) -> TaxonomyResult:
         cards = cards or self._load_cards()
         self.logger.info("Stage taxonomy: %d cards", len(cards.cards))
-        taxonomy = TaxonomyAgent(llm=self.llm, logger=self.logger).build(cards)
+        taxonomy = TaxonomyAgent(llm=self.llm, logger=self.logger).build(
+            cards, budget=self._block_budget()
+        )
         write_json(self._p("taxonomy.json"), taxonomy.model_dump())
         return taxonomy
 
@@ -221,13 +242,41 @@ class HarnessPipeline:
             )
             outline = outline[:WRITER_MAX_SECTIONS]
         self.logger.info("Stage write: %d sections", len(outline))
-        window = evidences[:WRITER_EVIDENCE_CAP]
 
+        compact = self.settings.compaction_enabled
+        top_k = self.settings.writer_evidence_top_k
+        budget = self._block_budget()
+        if compact:
+            self.logger.info(
+                "Write: per-section evidence selection on (top_k=%d, block_budget=%s tokens%s).",
+                top_k, budget,
+                ", rolling-synthesis" if self.settings.writer_rolling_synthesis else "",
+            )
         writer = WriterAgent(llm=self.llm, logger=self.logger, lang=self.settings.survey_lang)
-        sections = self._parallel_map(
-            lambda item: writer.write_section(f"s{item[0]}", item[1], window),
-            list(enumerate(outline)),
-        )
+
+        def section_evidence(title: str) -> list[Evidence]:
+            # Give each section its OWN most-relevant evidence (fixes the old
+            # "same first-N rows for every section" gap); render-time budget trims.
+            if compact:
+                return rank_evidence(evidences, title, top_k=top_k)
+            return evidences[:WRITER_EVIDENCE_CAP]
+
+        if compact and self.settings.writer_rolling_synthesis:
+            # Sequential: each section sees a compact summary of prior sections.
+            sections = []
+            prior = ""
+            for i, title in enumerate(outline):
+                sections.append(
+                    writer.write_section(f"s{i}", title, section_evidence(title), budget=budget, prior_summary=prior)
+                )
+                prior = _rolling_summary(sections, budget)
+        else:
+            sections = self._parallel_map(
+                lambda item: writer.write_section(
+                    f"s{item[0]}", item[1], section_evidence(item[1]), budget=budget
+                ),
+                list(enumerate(outline)),
+            )
         if inject_false_claim:
             sections.append(self._false_claim_section(evidences))
 

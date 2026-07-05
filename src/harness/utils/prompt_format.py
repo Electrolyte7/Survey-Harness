@@ -22,26 +22,36 @@ def _one_line(text: str) -> str:
 
 
 # --- rendering (used by agents) -------------------------------------------
+# The single-line renderers below are the canonical format: both the budget
+# trim and the offline MockLLM parser depend on it, so keep them in one place.
+
+
+def _evidence_line(ev) -> str:
+    return f"[{ev.evidence_id}] ({ev.claim_type}) {_one_line(ev.evidence_text)}"
+
+
+def _paper_line(p) -> str:
+    year = p.year if getattr(p, "year", None) else "n.d."
+    return f"[{p.paper_id}] {year} | {_one_line(p.title)}"
 
 
 def render_marker(name: str, value) -> str:
     return f"{name}: {value}"
 
 
-def render_evidence_block(evidences, header: str | None = None) -> str:
+def render_evidence_block(evidences, header: str | None = None, budget: int | None = None) -> str:
     header = header or "EVIDENCE (cite ONLY these evidence_id values, verbatim):"
-    lines = [header]
-    for ev in evidences:
-        lines.append(f"[{ev.evidence_id}] ({ev.claim_type}) {_one_line(ev.evidence_text)}")
-    return "\n".join(lines)
+    if budget is not None:
+        from ..compaction import fit_to_budget
+        evidences = fit_to_budget(list(evidences), _evidence_line, budget)
+    return "\n".join([header] + [_evidence_line(ev) for ev in evidences])
 
 
-def render_paper_lines(papers, header: str = "PAPERS:") -> str:
-    lines = [header]
-    for p in papers:
-        year = p.year if getattr(p, "year", None) else "n.d."
-        lines.append(f"[{p.paper_id}] {year} | {_one_line(p.title)}")
-    return "\n".join(lines)
+def render_paper_lines(papers, header: str = "PAPERS:", budget: int | None = None) -> str:
+    if budget is not None:
+        from ..compaction import fit_to_budget
+        papers = fit_to_budget(list(papers), _paper_line, budget)
+    return "\n".join([header] + [_paper_line(p) for p in papers])
 
 
 # --- parsing (used by offline MockLLM) ------------------------------------

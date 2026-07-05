@@ -29,7 +29,12 @@ class WriterAgent:
         self.lang = lang
 
     def write_section(
-        self, section_id: str, title: str, evidences: list[Evidence]
+        self,
+        section_id: str,
+        title: str,
+        evidences: list[Evidence],
+        budget: int | None = None,
+        prior_summary: str = "",
     ) -> SurveySection:
         if not evidences:
             return SurveySection(section_id=section_id, title=title, claims=[])
@@ -38,7 +43,7 @@ class WriterAgent:
         try:
             data = call_json(
                 self.llm,
-                lambda retry: self._prompt(section_id, title, evidences, retry, self.lang),
+                lambda retry: self._prompt(section_id, title, evidences, retry, self.lang, budget, prior_summary),
                 logger=self.logger,
                 stage="WriterAgent",
                 max_retries=2,  # LLM occasionally emits malformed JSON; retry buys variance
@@ -88,15 +93,24 @@ class WriterAgent:
         return SurveySection(section_id=section_id, title=title, claims=claims)
 
     @staticmethod
-    def _prompt(section_id: str, title: str, evidences: list[Evidence], retry: bool, lang: str = "en") -> str:
+    def _prompt(
+        section_id: str, title: str, evidences: list[Evidence], retry: bool,
+        lang: str = "en", budget: int | None = None, prior_summary: str = "",
+    ) -> str:
         retry_note = "\nReply with the JSON object ONLY.\n" if retry else ""
         lang_note = ""
         if lang and lang.lower() != "en":
             lang_note = f"\nWrite every sentence value in {_LANG_NAME.get(lang.lower(), lang)}.\n"
+        context_note = ""
+        if prior_summary:
+            context_note = (
+                "\nCONTEXT SO FAR (earlier sections — build on this, do NOT repeat it):\n"
+                f"{prior_summary}\n"
+            )
         return f"""{render_marker("STAGE", "write")}
 {render_marker("SECTION_ID", section_id)}
 {render_marker("SECTION_TITLE", title)}
-
+{context_note}
 Write this section of an academic survey as flowing, coherent prose, expressed
 as an ORDERED list of sentence-level claims that read as one connected paragraph.
 Rules:
@@ -118,7 +132,7 @@ Rules:
   sentence value — use single quotes if you must quote a term. Keep each sentence
   on one line with no literal line breaks.
 
-{render_evidence_block(evidences)}
+{render_evidence_block(evidences, budget=budget)}
 
 Output a single JSON object ONLY, no code fences, with this EXACT shape. Close it
 with exactly one ] then one closing brace — do NOT add extra brackets at the end:

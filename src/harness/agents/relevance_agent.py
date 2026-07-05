@@ -6,14 +6,20 @@ linguistics that matched "generative", nor a biographical note that matched
 "Schmidhuber". Grounded != relevant, so after deterministic retrieval we ask the
 LLM which candidates genuinely belong in a survey on the topic. On any failure
 it keeps all papers (never nukes the survey).
+
+At scale the candidate pool can exceed the prompt budget. When it does, we
+rerank by lexical relevance to the topic (so the most-likely-relevant survive),
+split into budgeted batches, and UNION the kept ids across batches. Below budget
+this is a single call in the original order — identical to before.
 """
 from __future__ import annotations
 
 import logging
 
+from ..compaction import batches_by_budget, rank_papers
 from ..schemas import PaperRef
 from ..utils.json_utils import call_json
-from ..utils.prompt_format import render_marker, render_paper_lines
+from ..utils.prompt_format import _paper_line, render_marker, render_paper_lines
 
 
 class RelevanceAgent:
@@ -21,30 +27,67 @@ class RelevanceAgent:
         self.llm = llm
         self.logger = logger or logging.getLogger("survey_harness")
 
-    def filter(self, topic: str, papers: list[PaperRef], max_keep: int) -> list[PaperRef]:
+    def filter(
+        self,
+        topic: str,
+        papers: list[PaperRef],
+        max_keep: int,
+        budget: int | None = None,
+    ) -> list[PaperRef]:
         if len(papers) <= 1:
             return papers[:max_keep]
+
+        ordered = list(papers)
+        batches = (
+            batches_by_budget(ordered, _paper_line, budget) if budget is not None else [ordered]
+        )
+        if len(batches) > 1:
+            # Over budget: rerank so the most-relevant candidates survive the
+            # split, then re-batch and union the per-batch keeps.
+            ordered = rank_papers(papers, topic)
+            batches = batches_by_budget(ordered, _paper_line, budget)
+            self.logger.info(
+                "Relevance: %d candidates exceed budget -> %d batches (union).",
+                len(papers), len(batches),
+            )
+
+        keep_ids: set[str] = set()
+        for batch in batches:
+            keep_ids |= {p.paper_id for p in self._filter_batch(topic, batch)}
+
+        kept = [p for p in ordered if p.paper_id in keep_ids]
+        if not kept:
+            # Never nuke the whole survey: if the filter dropped every paper,
+            # assume it misfired and keep all. (A single legitimately off-topic
+            # batch is fine to drop — this guard is for the all-or-nothing case.)
+            self.logger.warning("Relevance dropped all %d papers; keeping all (fail-open).", len(papers))
+            return papers[:max_keep]
+        dropped = [p.title for p in ordered if p.paper_id not in keep_ids]
+        self.logger.info(
+            "Relevance: kept %d/%d papers; dropped %d off-topic (%s).",
+            len(kept), len(papers), len(dropped),
+            "; ".join(t[:40] for t in dropped[:5]) or "none",
+        )
+        return kept[:max_keep]
+
+    def _filter_batch(self, topic: str, batch: list[PaperRef]) -> list[PaperRef]:
+        """LLM relevance over one batch. On an LLM/JSON *error* we fail open (keep
+        the whole batch); a valid 'keep none' reply is trusted — the batch may be
+        genuinely off-topic. The all-dropped safety net lives in filter()."""
+        if not batch:
+            return []
         try:
             data = call_json(
                 self.llm,
-                lambda retry: self._prompt(topic, papers, retry),
+                lambda retry: self._prompt(topic, batch, retry),
                 logger=self.logger,
                 stage="RelevanceAgent",
             )
             relevant = {str(x) for x in data.get("relevant_ids", [])}
-            kept = [p for p in papers if p.paper_id in relevant]
-            if not kept:
-                raise ValueError("relevance filter returned no known ids")
-            dropped = [p.title for p in papers if p.paper_id not in relevant]
-            self.logger.info(
-                "Relevance: kept %d/%d papers; dropped %d off-topic (%s).",
-                len(kept), len(papers), len(dropped),
-                "; ".join(t[:40] for t in dropped[:5]) or "none",
-            )
-            return kept[:max_keep]
+            return [p for p in batch if p.paper_id in relevant]
         except Exception as exc:
-            self.logger.warning("RelevanceAgent kept all papers (filter failed: %s).", exc)
-            return papers[:max_keep]
+            self.logger.warning("RelevanceAgent kept batch of %d (filter failed: %s).", len(batch), exc)
+            return list(batch)
 
     @staticmethod
     def _prompt(topic: str, papers: list[PaperRef], retry: bool) -> str:

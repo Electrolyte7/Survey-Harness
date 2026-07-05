@@ -44,6 +44,12 @@ class Settings:
     rank_recency_halflife_years: float = 3.0
     rank_quality_track_frac: float = 0.35
     rank_recency_track_frac: float = 0.35
+    # Context compaction: keep every LLM prompt within a token budget. Dormant
+    # (no-op) below budget; activates rank-trim + map-reduce above it.
+    compaction_enabled: bool = True
+    llm_prompt_budget_tokens: int = 12000
+    writer_evidence_top_k: int = 12
+    writer_rolling_synthesis: bool = False
 
     @property
     def intern_api_url(self) -> str:
@@ -97,6 +103,10 @@ def load_settings() -> Settings:
         rank_recency_halflife_years=float(os.getenv("RANK_RECENCY_HALFLIFE_YEARS") or "3"),
         rank_quality_track_frac=float(os.getenv("RANK_QUALITY_TRACK_FRAC") or "0.35"),
         rank_recency_track_frac=float(os.getenv("RANK_RECENCY_TRACK_FRAC") or "0.35"),
+        compaction_enabled=_env_bool("COMPACTION_ENABLED", default=True),
+        llm_prompt_budget_tokens=int(os.getenv("LLM_PROMPT_BUDGET_TOKENS") or "12000"),
+        writer_evidence_top_k=int(os.getenv("WRITER_EVIDENCE_TOP_K") or "12"),
+        writer_rolling_synthesis=_env_bool("WRITER_ROLLING_SYNTHESIS", default=False),
         output_dir=Path(os.getenv("OUTPUT_DIR", "outputs")),
         log_dir=Path(os.getenv("LOG_DIR", "logs")),
     )
