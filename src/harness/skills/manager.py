@@ -15,6 +15,9 @@ class SkillManager:
     def openai_tools(self) -> list[dict[str, Any]]:
         return [tool.to_openai_tool() for tool in self._tools.values()]
 
+    def has_tool(self, name: str) -> bool:
+        return name in self._tools
+
     def execute(self, name: str, arguments: dict[str, Any] | None) -> dict[str, Any]:
         tool = self._tools.get(name)
         if tool is None:

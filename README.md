@@ -1,8 +1,122 @@
 # Survey Harness
 
-Agentic harness for academic survey workflows. The current codebase keeps the
-original plan-stage pipeline and adds an Intern-S2 backend adapter, a small
-tool-calling agent loop, and MinerU/Sciverse skill adapters.
+An **evidence-grounded survey harness**: given a topic, it discovers papers,
+builds an evidence bank with hard provenance, writes a survey where *every
+factual sentence is bound to a citation*, verifies each claim, and renders a
+self-contained interactive HTML report. The differentiator is anti-hallucination
+— not "an LLM that writes a survey", but a pipeline where each claim traces to a
+verbatim evidence snippet and unsupported/overclaimed sentences are caught and
+shown.
+
+Data comes from Sciverse (discovery + evidence chunks with provenance) and arXiv
+(recent preprints), ranked by a quality + recency filter, with the Intern-S2
+LLM doing understanding/writing; it runs fully offline on a bundled fixture when
+no keys are set.
+
+## Quick start (no keys needed)
+
+```bash
+pip install -r requirements.txt
+python run_pipeline.py --topic "World Models" --stage all --offline --inject-false-claim
+open outputs/report.html   # or xdg-open on Linux
+```
+
+`--offline` uses bundled fixture papers + a deterministic MockLLM.
+`--inject-false-claim` plants a deliberately unsupported sentence so you can see
+the citation verifier catch it in the report's Verification panel.
+
+## Interactive web UI
+
+```bash
+python webapp.py            # serves http://127.0.0.1:8000/ and opens the browser
+```
+
+A single-page UI (stdlib HTTP, no extra deps) to enter a **topic**, pick the
+**source** (Sciverse / arXiv / both) and **model** (default Intern-S2 Preview),
+and watch the run progress stage-by-stage (a live timeline with per-stage
+detail + elapsed time) before the finished report is embedded inline. Tick
+**Offline demo** for an instant, no-keys run on the bundled papers. Styling is
+unified with the report (the "Academic" theme). Each run writes to its own
+`outputs/web/<run_id>/`.
+
+## Evidence-grounded survey pipeline
+
+Seven stages; each reads the previous stage's JSON from `outputs/` and writes its
+own, so any stage runs standalone (`--stage <name>`) or chained (`--stage all`):
+
+| Stage | Output | What it does |
+| --- | --- | --- |
+| `plan` | `plan.json` | Search queries + outline + writing constraints |
+| `discover` | `discovery.json` | Retrieve (Sciverse + arXiv) → dedup → relevance filter → citation enrichment → quality+recency rank → `PaperRef[]` |
+| `cards` | `evidence.jsonl` + `cards.json` | Deterministic evidence bank (verbatim snippets + provenance), then grounded `PaperCard`s |
+| `taxonomy` | `taxonomy.json` | Multi-label taxonomy + timeline over the cards |
+| `write` | `draft.json` | Per-section, sentence-level claims each carrying `citations` (no citation, no factual claim) |
+| `verify` | `verified.json` | Per-claim verdict: supported / partially / unsupported / overclaim / uncited |
+| `render` | `report.html` + `report.md` | Self-contained report: timeline, taxonomy, paper cards, body with clickable citations → evidence drawer, verification panel |
+
+### Anti-hallucination mechanisms
+
+1. **Evidence bank** — every row is a verbatim snippet with provenance (`paper_id`, `doc_id`, `chunk_id`, `section`, `page`/`offset`, `score`), persisted to `evidence.jsonl`.
+2. **Grounded generation** — every LLM stage sees only retrieved evidence and is told to write "insufficient evidence" rather than invent.
+3. **Claim–citation binding** — the writer emits sentence-level claims, each with `citations` into the bank.
+4. **Referential integrity** (deterministic) — a factual sentence must cite, and every cited id must resolve to real evidence, else it is flagged.
+5. **Numeric guard** (deterministic) — any number/superlative in a sentence must trace to the cited evidence, else it is an overclaim.
+6. **Citation verifier** (LLM, with a lexical fallback) — classifies each claim against its cited evidence.
+
+Discovery and evidence retrieval are **deterministic** (the LLM never decides
+which papers are "important"), which is what gives citations reproducible
+provenance.
+
+### Paper sources & quality/recency ranking
+
+`discover` pulls from two sources, selectable with `--source {sciverse,arxiv,both}`
+(default `both`):
+- **Sciverse** — indexed metadata + full-text evidence chunks (`doc_id` → semantic search).
+- **arXiv** — recent preprints via the public Atom API (no key); evidence is the
+  abstract, or (opt-in `--arxiv-fulltext`) the PDF parsed by MinerU into
+  full-text chunks with char-offset provenance.
+A paper found in both is deduped by title, keeping the evidence-rich Sciverse copy.
+
+Candidates are then ranked to **balance quality and recency** (兼具质量与时效性):
+- **Quality** — real citation counts from a single Semantic Scholar batch lookup
+  (by arXiv-id/DOI) → citation *velocity* (cites/year); falls back to
+  venue/peer-review/centrality proxies when S2 is unreachable or unmatched.
+  Set `SEMANTIC_SCHOLAR_API_KEY` for reliable, higher rate limits (unauthenticated
+  S2 often 429s — the pipeline retries then fails open).
+- **Recency** — time-decayed score from the publication year/date.
+- **Two-track selection** reserves slots for the top papers by quality *and* by
+  recency (interleaved), then fills the rest by a blended score, so the survey
+  covers both seminal high-impact work and the latest preprints. Tunable via the
+  `RANK_*` env vars.
+
+### Context compaction (long-horizon scaling)
+
+Every LLM prompt is assembled against a **token budget**, so the pipeline scales
+to hundreds of papers without overflowing the model window — while staying a
+transparent no-op at today's scale. It is **budget-driven and dormant until
+needed**: below budget the full content passes and behavior is unchanged; above
+budget each stage ranks-then-trims and falls back to map-reduce, so a prompt can
+never exceed the budget. Dependency-light — a char-based token proxy
+(`len // 4`) and local lexical relevance, no tokenizer/embeddings/API.
+
+- **Writer** — each section gets its *own* most-relevant evidence (lexically
+  ranked against the section title, capped at `WRITER_EVIDENCE_TOP_K` and the
+  budget), instead of the same first-N rows for every section.
+- **Taxonomy** — one call when the cards fit; above budget it batches the cards,
+  builds a partial taxonomy per batch, then merges the partials into one.
+- **Relevance** — one call when candidates fit; above budget it reranks by topic
+  relevance, batches, and unions the kept ids (a whole-survey never-nuke guard
+  keeps all if the filter drops everything).
+- **Universal render guard** — evidence/paper blocks trim rows to fit the budget
+  as a final safety net.
+- **Rolling synthesis** (`WRITER_ROLLING_SYNTHESIS=true`, opt-in) — writes
+  sections sequentially, each seeing a compact summary of prior sections for
+  cross-section continuity.
+
+Tunable via `COMPACTION_ENABLED`, `LLM_PROMPT_BUDGET_TOKENS`,
+`WRITER_EVIDENCE_TOP_K`, `WRITER_ROLLING_SYNTHESIS`. When compaction activates
+it logs (e.g. `taxonomy: N cards exceed budget -> K batches + merge`), so the
+behavior is observable.
 
 ## Setup
 
@@ -101,19 +215,19 @@ python -m pytest tests -q
 Expected current result:
 
 ```text
-14 passed
+67 passed
 ```
 
-Live smoke checks verified during development:
-
-- Intern-S2 minimal chat
-- Intern-S2 + `AgentLoop` dummy tool call
-- Intern-S2 + Sciverse `sciverse_semantic_search`
-- Intern-S2 + MinerU `mineru_parse_url`
+Tests use dependency injection (fake LLM / fake HTTP session) and never hit the
+network. The live Sciverse/Intern-S2 path is exercised via `FakeSession` tests
+that assert the exact endpoints, payloads, and response→schema mapping.
 
 ## Outputs
 
-- `outputs/plan.json`
+The full pipeline writes to `outputs/`:
+
+- `plan.json`, `discovery.json`, `evidence.jsonl`, `cards.json`, `taxonomy.json`, `draft.json`, `verified.json`
+- `report.html` (self-contained, open in a browser) and `report.md`
 - `logs/run.log`
 
-`outputs/` and `logs/` are runtime artifacts and should not be committed for new changes.
+`outputs/` and `logs/` are runtime artifacts and should not be committed.

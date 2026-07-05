@@ -6,3 +6,6 @@ __pycache__/
 logs/
 outputs/
 .harness/
+.DS_Store
+docs/ARCHITECTURE.md
+design-demos/*.png

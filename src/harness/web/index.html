@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evidence-Grounded Survey Harness</title>
+<style>
+:root{
+  --paper:#fcfbf8;--ink:#1b1a17;--muted:#6f6a60;--line:#e6e0d3;--accent:#1f5fa8;
+  --ok:#2f7d55;--okbg:#eef4ef;--warn:#9a6a1c;--bad:#b23b32;--badbg:#f8ece9;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,Charter,serif;
+  --body:Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif;
+  --sans:"Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+  --mono:"SF Mono",ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--paper);color:var(--ink);font:18px/1.7 var(--body);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+.shell{max-width:760px;margin:0 auto;padding:72px 28px 120px;min-height:100%}
+.eyebrow{font:600 12px/1.3 var(--sans);letter-spacing:0.2em;text-transform:uppercase;color:var(--accent);margin:0 0 14px}
+h1{font:600 40px/1.12 var(--serif);letter-spacing:-0.015em;margin:0 0 10px;text-wrap:balance}
+.lede{font:italic 400 20px/1.5 var(--serif);color:var(--muted);margin:0 0 40px;max-width:52ch}
+.rule{height:1px;background:var(--line);border:0;margin:0 0 40px}
+
+/* view transitions */
+.view{opacity:0;transform:translateY(10px);transition:opacity .45s ease,transform .45s ease;display:none}
+.view.show{opacity:1;transform:none;display:block}
+
+/* form */
+label.field{display:block;margin:0 0 26px}
+.field .lbl{font:600 11px/1.3 var(--sans);letter-spacing:0.14em;text-transform:uppercase;color:var(--muted);display:block;margin:0 0 8px}
+.topic-input{width:100%;font:500 26px/1.3 var(--serif);color:var(--ink);background:transparent;border:0;border-bottom:2px solid var(--line);
+  padding:6px 2px 10px;outline:none;transition:border-color .2s}
+.topic-input:focus{border-color:var(--accent)}
+.topic-input::placeholder{color:#c3bcab}
+.row{display:flex;gap:24px;flex-wrap:wrap}
+.row .field{flex:1;min-width:200px}
+select{width:100%;font:500 16px/1.4 var(--sans);color:var(--ink);background:var(--paper);border:1px solid var(--line);
+  border-radius:3px;padding:11px 13px;outline:none;cursor:pointer;transition:border-color .2s;
+  appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%236f6a60' stroke-width='1.5' fill='none'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 13px center}
+select:focus{border-color:var(--accent)}
+.toggles{display:flex;gap:26px;flex-wrap:wrap;margin:4px 0 34px}
+.toggle{display:inline-flex;align-items:center;gap:9px;cursor:pointer;font:500 14px/1.4 var(--sans);color:var(--muted);user-select:none}
+.toggle input{position:absolute;opacity:0;width:0;height:0}
+.box{width:19px;height:19px;border:1.5px solid var(--line);border-radius:4px;display:inline-flex;align-items:center;justify-content:center;
+  transition:background .18s,border-color .18s;flex:none}
+.box svg{opacity:0;transform:scale(.5);transition:opacity .18s,transform .18s}
+.toggle input:checked + .box{background:var(--accent);border-color:var(--accent)}
+.toggle input:checked + .box svg{opacity:1;transform:none}
+.toggle:hover .box{border-color:var(--accent)}
+.hint{font:400 13px/1.5 var(--body);color:var(--muted);font-style:italic;margin:-18px 0 30px}
+
+button.go{font:600 15px/1 var(--sans);letter-spacing:0.02em;color:#fff;background:var(--accent);border:0;border-radius:4px;
+  padding:16px 30px;cursor:pointer;display:inline-flex;align-items:center;gap:10px;
+  box-shadow:0 1px 0 rgba(0,0,0,.04);transition:transform .12s ease,box-shadow .2s ease,background .2s}
+button.go:hover{background:#1a5391;box-shadow:0 6px 22px rgba(31,95,168,.24);transform:translateY(-1px)}
+button.go:active{transform:translateY(0) scale(.985)}
+button.go .arrow{transition:transform .2s}
+button.go:hover .arrow{transform:translateX(4px)}
+button.go[disabled]{background:#b9c6d8;cursor:default;box-shadow:none;transform:none}
+button.go.ghost{background:transparent;color:var(--accent);border:1.5px solid var(--accent);box-shadow:none}
+button.go.ghost:hover{background:var(--accent);color:#fff;box-shadow:0 6px 22px rgba(31,95,168,.24)}
+button.go.ghost svg{width:15px;height:15px}
+
+/* progress */
+.run-topic{font:600 30px/1.2 var(--serif);letter-spacing:-0.01em;margin:0 0 6px;text-wrap:balance}
+.run-meta{font:400 14px/1.5 var(--mono);color:var(--muted);margin:0 0 34px}
+.run-meta b{color:var(--accent);font-weight:600}
+.stages{list-style:none;padding:0;margin:0 0 30px}
+.stages li{display:flex;gap:16px;padding:0 0 22px;position:relative}
+.stages li:before{content:"";position:absolute;left:9px;top:22px;bottom:-2px;width:2px;background:var(--line)}
+.stages li:last-child:before{display:none}
+.stages li.done:before{background:var(--accent)}
+.dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--line);background:var(--paper);flex:none;margin-top:2px;
+  display:flex;align-items:center;justify-content:center;transition:border-color .3s,background .3s;z-index:1}
+.dot svg{opacity:0;transform:scale(.4);transition:opacity .3s,transform .3s}
+li.done .dot{background:var(--accent);border-color:var(--accent)}
+li.done .dot svg{opacity:1;transform:none}
+li.active .dot{border-color:var(--accent);animation:pulse 1.3s ease-in-out infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(31,95,168,.28)}50%{box-shadow:0 0 0 7px rgba(31,95,168,0)}}
+.st-name{font:600 17px/1.3 var(--serif);color:#b3ab9c;transition:color .3s}
+li.active .st-name,li.done .st-name{color:var(--ink)}
+.st-desc{font:400 14px/1.5 var(--body);color:var(--muted);margin-top:1px}
+.st-detail{font:500 13px/1.5 var(--mono);color:var(--accent);margin-top:3px;opacity:0;transition:opacity .3s}
+.st-detail.show{opacity:1}
+li.active .st-name:after{content:"";display:inline-block;width:1.1ch;text-align:left;animation:ellip 1.4s steps(4) infinite;overflow:hidden;vertical-align:bottom}
+@keyframes ellip{0%{content:""}25%{content:"·"}50%{content:"··"}75%{content:"···"}}
+
+.summary{display:flex;flex-wrap:wrap;gap:0;margin:0 0 22px;border-top:1.5px solid var(--ink);border-bottom:1px solid var(--line);opacity:0;transition:opacity .5s}
+.summary.show{opacity:1}
+.summary .s{padding:13px 24px 13px 0}
+.summary .s b{font:600 24px/1 var(--serif);display:block}
+.summary .s span{font:500 10px/1.5 var(--sans);letter-spacing:0.1em;text-transform:uppercase;color:var(--muted)}
+.errbox{background:var(--badbg);border:1px solid #eecdc7;border-radius:4px;padding:16px 18px;color:var(--bad);font:500 15px/1.5 var(--sans);margin:0 0 24px}
+.actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.link{font:600 14px/1 var(--sans);color:var(--muted);background:none;border:0;cursor:pointer;padding:14px 4px}
+.link:hover{color:var(--accent)}
+.frame-wrap{margin-top:30px;border:1px solid var(--line);border-radius:6px;overflow:hidden;box-shadow:0 10px 40px rgba(40,30,10,.08);
+  max-height:0;opacity:0;transition:max-height .6s ease,opacity .5s ease}
+.frame-wrap.show{max-height:78vh;opacity:1}
+.frame-wrap iframe{width:100%;height:78vh;border:0;display:block;background:var(--paper)}
+footer{margin-top:60px;color:var(--muted);font:italic 14px/1.6 var(--body);border-top:1px solid var(--line);padding-top:16px}
+</style>
+</head>
+<body>
+<div class="shell">
+  <p class="eyebrow">Evidence-Grounded Survey Harness</p>
+
+  <!-- ============ FORM VIEW ============ -->
+  <section id="form-view" class="view show">
+    <h1>Generate a citation-verified survey</h1>
+    <p class="lede">Every factual sentence is bound to a verbatim evidence snippet — and unsupported claims are caught, not hidden.</p>
+    <hr class="rule">
+
+    <label class="field">
+      <span class="lbl">Topic</span>
+      <input id="topic" class="topic-input" type="text" value="World Models" placeholder="e.g. Diffusion models for video" autocomplete="off">
+    </label>
+
+    <div class="row">
+      <label class="field">
+        <span class="lbl">Source</span>
+        <select id="source">
+          <option value="both" selected>Sciverse + arXiv (both)</option>
+          <option value="sciverse">Sciverse only</option>
+          <option value="arxiv">arXiv only</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="lbl">Model</span>
+        <select id="model">
+          <option value="intern-s2-preview" selected>Intern-S2 Preview</option>
+          <option value="intern-s1-pro">Intern-S1 Pro</option>
+          <option value="intern-s1">Intern-S1</option>
+          <option value="intern-s1-mini">Intern-S1 Mini</option>
+        </select>
+      </label>
+    </div>
+
+    <div class="toggles">
+      <label class="toggle"><input type="checkbox" id="offline"><span class="box"></span> Offline demo (instant, bundled papers)</label>
+      <label class="toggle"><input type="checkbox" id="inject"><span class="box"></span> Inject a false claim (demo the verifier)</label>
+    </div>
+    <p class="hint" id="live-hint">Live mode calls the real Sciverse / arXiv / Intern-S2 APIs — it runs sequentially and can take several minutes.</p>
+
+    <button class="go" id="run-btn">Generate survey <span class="arrow">&rarr;</span></button>
+  </section>
+
+  <!-- ============ RUN VIEW ============ -->
+  <section id="run-view" class="view">
+    <h1 class="run-topic" id="run-topic"></h1>
+    <p class="run-meta"><span id="run-config"></span> &nbsp;·&nbsp; elapsed <b id="elapsed">0s</b></p>
+
+    <ul class="stages" id="stages"></ul>
+
+    <div class="summary" id="summary"></div>
+    <div id="err-slot"></div>
+
+    <div class="actions" id="actions" style="display:none">
+      <button class="go" id="open-btn">Open full report <span class="arrow">&rarr;</span></button>
+      <button class="go ghost" id="pdf-btn" title="Download the report as an A4 PDF">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M5 21h14"/></svg>
+        Download PDF</button>
+      <button class="link" id="again-btn">Run another</button>
+    </div>
+
+    <div class="frame-wrap" id="frame-wrap"><iframe id="report-frame" title="Survey report"></iframe></div>
+  </section>
+
+  <footer>Evidence-Grounded Survey Harness · discovery is deterministic, verification is explicit, every citation resolves to its source.</footer>
+</div>
+
+<script>
+const CHECK = '<svg width="12" height="10" viewBox="0 0 12 10"><path d="M1 5l3.2 3.4L11 1.2" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const DOTCHECK = '<svg width="11" height="9" viewBox="0 0 12 10"><path d="M1 5l3.2 3.4L11 1.2" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+// inject the checkbox tick markup (kept out of static HTML to avoid duplication)
+document.querySelectorAll('.box').forEach(b => b.innerHTML = CHECK);
+
+const STAGES = [
+  ['plan','Planning','Search queries + outline + writing constraints'],
+  ['discover','Discovering','Retrieve, dedupe, relevance filter, quality/recency rank'],
+  ['cards','Evidence & cards','Build the evidence bank, then grounded paper cards'],
+  ['taxonomy','Taxonomy','Multi-label taxonomy + timeline'],
+  ['figures','Source figures','Extract or mock source-paper figures'],
+  ['overview','Overview image','Generate or mock the graphical abstract'],
+  ['write','Writing','Sentence-level claims, each bound to evidence'],
+  ['verify','Verifying','Per-claim verdict against cited evidence'],
+  ['render','Rendering','Compose the self-contained report'],
+];
+const ORDER = STAGES.map(s => s[0]);
+
+const $ = id => document.getElementById(id);
+function show(view){ $('form-view').classList.toggle('show', view==='form'); $('run-view').classList.toggle('show', view==='run'); }
+
+$('offline').addEventListener('change', e => {
+  $('live-hint').textContent = e.target.checked
+    ? 'Offline demo: bundled World Models papers + deterministic mock — completes instantly, no API calls.'
+    : 'Live mode calls the real Sciverse / arXiv / Intern-S2 APIs — it runs sequentially and can take several minutes.';
+});
+
+function buildStages(){
+  const ul = $('stages'); ul.innerHTML = '';
+  for (const [id,name,desc] of STAGES){
+    const li = document.createElement('li');
+    li.id = 'st-'+id;
+    li.innerHTML = `<span class="dot">${DOTCHECK}</span><div><div class="st-name">${name}</div>`
+      + `<div class="st-desc">${desc}</div><div class="st-detail" id="detail-${id}"></div></div>`;
+    ul.appendChild(li);
+  }
+}
+
+function paintStages(stage, done){
+  const reached = done ? ORDER.length : ORDER.indexOf(stage);
+  ORDER.forEach((id,i) => {
+    const li = $('st-'+id); if(!li) return;
+    li.classList.toggle('done', i < reached || done);
+    li.classList.toggle('active', !done && i === reached);
+  });
+}
+
+let timer=null, poll=null, startTs=0;
+function fmt(s){ s=Math.floor(s); return s<60 ? s+'s' : Math.floor(s/60)+'m '+(s%60)+'s'; }
+
+async function start(){
+  const payload = {
+    topic: $('topic').value.trim() || 'World Models',
+    source: $('source').value,
+    model: $('model').value,
+    offline: $('offline').checked,
+    inject_false_claim: $('inject').checked,
+  };
+  $('run-btn').disabled = true;
+  let res;
+  try { res = await (await fetch('/api/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json(); }
+  catch(e){ $('run-btn').disabled=false; alert('Could not reach the server.'); return; }
+  const runId = res.run_id;
+
+  // set up run view
+  $('run-topic').textContent = payload.topic;
+  $('run-config').textContent = (payload.offline ? 'offline demo' : `${payload.source} · ${payload.model}`);
+  $('summary').classList.remove('show'); $('summary').innerHTML='';
+  $('err-slot').innerHTML=''; $('actions').style.display='none';
+  $('frame-wrap').classList.remove('show');
+  buildStages(); paintStages('plan', false);
+  show('run');
+
+  startTs = Date.now();
+  timer = setInterval(()=> $('elapsed').textContent = fmt((Date.now()-startTs)/1000), 250);
+  poll = setInterval(()=>tick(runId), 700);
+  tick(runId);
+}
+
+async function tick(runId){
+  let s;
+  try { s = await (await fetch('/api/status?id='+encodeURIComponent(runId))).json(); }
+  catch(e){ return; }
+  paintStages(s.stage, s.done);
+  for (const [k,v] of Object.entries(s.details||{})){
+    const el = $('detail-'+k); if(el){ el.textContent = v; el.classList.add('show'); }
+  }
+  if (s.done){
+    clearInterval(poll); clearInterval(timer);
+    $('elapsed').textContent = fmt(s.elapsed || (Date.now()-startTs)/1000);
+    if (s.error){
+      $('err-slot').innerHTML = `<div class="errbox">Run failed: ${escapeHtml(s.error)}</div>`;
+      $('again-btn').style.display=''; $('open-btn').style.display='none'; $('actions').style.display='flex';
+      return;
+    }
+    // summary band
+    if (s.summary){
+      const order = ['supported','partially_supported','overclaim','unsupported','uncited','not_applicable'];
+      const lbl = {supported:'supported',partially_supported:'partial',overclaim:'overclaim',unsupported:'unsupported',uncited:'uncited',not_applicable:'framing'};
+      let html = `<div class="s"><b>${s.papers||0}</b><span>papers</span></div>`;
+      for (const k of order){ if(s.summary[k]) html += `<div class="s"><b>${s.summary[k]}</b><span>${lbl[k]}</span></div>`; }
+      $('summary').innerHTML = html; $('summary').classList.add('show');
+    }
+    const url = '/api/report?id='+encodeURIComponent(runId);
+    $('report-frame').src = url;
+    $('open-btn').onclick = ()=> window.open(url,'_blank');
+    $('pdf-btn').onclick = ()=>{
+      const f = $('report-frame');
+      try { f.contentWindow.focus(); f.contentWindow.print(); }   // print just the report (A4 via its @page rule)
+      catch(e){ window.open(url,'_blank'); }                       // fallback: open it, user prints there
+    };
+    $('open-btn').style.display=''; $('again-btn').style.display='';
+    $('actions').style.display='flex';
+    setTimeout(()=> $('frame-wrap').classList.add('show'), 200);
+  }
+}
+
+function escapeHtml(s){ return String(s).replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+$('run-btn').addEventListener('click', start);
+$('topic').addEventListener('keydown', e=>{ if(e.key==='Enter') start(); });
+$('again-btn').addEventListener('click', ()=>{ $('run-btn').disabled=false; show('form'); });
+</script>
+</body>
+</html>

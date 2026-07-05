@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass
 from typing import Any
 
 import requests
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_fixed
+from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from ..config import Settings
 
@@ -70,7 +71,23 @@ class InternS2Client:
         self.api_key = settings.intern_api_key
         self.model = settings.intern_model
         self.timeout = settings.intern_timeout
-        self.session = session or requests.Session()
+        # requests.Session is NOT thread-safe. When this client is shared across
+        # threads (e.g. via InternS2ClientPool under the concurrent card/write/
+        # verify stages), a shared Session interleaves/corrupts response bodies,
+        # which surfaces downstream as malformed JSON. So each thread gets its
+        # own Session, unless a session was explicitly injected (tests).
+        self._injected_session = session
+        self._local = threading.local()
+
+    @property
+    def session(self) -> Any:
+        if self._injected_session is not None:
+            return self._injected_session
+        sess = getattr(self._local, "session", None)
+        if sess is None:
+            sess = requests.Session()
+            self._local.session = sess
+        return sess
 
     def chat(self, prompt: str) -> str:
         response = self.complete(
@@ -122,9 +139,11 @@ class InternS2Client:
         return self._normalize_response(data)
 
     @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_fixed(2),
-        retry=retry_if_exception_type((requests.RequestException, InternS2TimeoutError)),
+        stop=stop_after_attempt(5),
+        wait=wait_exponential(multiplier=2, min=2, max=30),
+        retry=retry_if_exception_type(
+            (requests.RequestException, InternS2TimeoutError, InternS2RateLimitError)
+        ),
         reraise=True,
     )
     def _post_json(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -146,7 +165,11 @@ class InternS2Client:
 
         if response.status_code in {401, 403}:
             raise InternS2AuthError(_format_http_error(response))
-        if response.status_code == 429:
+        # Intern-S2 signals rate limiting as HTTP 400 with code -20048 / a "频繁"
+        # (too frequent) message, NOT the standard 429. Treat both as a
+        # retryable rate-limit so the tenacity backoff kicks in instead of
+        # failing straight to a fallback.
+        if response.status_code == 429 or _is_rate_limited(response):
             raise InternS2RateLimitError(_format_http_error(response))
         if response.status_code >= 400:
             raise InternS2APIError(_format_http_error(response))
@@ -204,3 +227,14 @@ def _parse_tool_call(raw: dict[str, Any]) -> LLMToolCall:
 
 def _format_http_error(response: Any) -> str:
     return f"Intern-S2 API returned HTTP {response.status_code}: {response.text}"
+
+
+# Intern-S2 rate-limit markers seen on HTTP 400 (not the standard 429).
+_RATE_LIMIT_MARKERS = ("-20048", "频繁", "too frequent", "rate limit", "rate_limit")
+
+
+def _is_rate_limited(response: Any) -> bool:
+    if response.status_code != 400:
+        return False
+    body = (getattr(response, "text", "") or "").lower()
+    return any(marker.lower() in body for marker in _RATE_LIMIT_MARKERS)

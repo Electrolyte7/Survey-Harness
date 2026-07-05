@@ -1,41 +1,11 @@
 from __future__ import annotations
 
-import json
 import logging
-import re
 
 from ..schemas import PlanOutput
+from ..utils.json_utils import extract_json
 
-
-def extract_json(text) -> dict:
-    """Best-effort extraction of a JSON object from a raw LLM reply.
-
-    Handles plain JSON, ```json fenced blocks, JSON embedded in prose, and
-    non-string / empty input. Raises ValueError when nothing parseable is found
-    (json.JSONDecodeError is a subclass of ValueError).
-    """
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError(f"Expected a non-empty string response, got: {text!r}")
-
-    s = text.strip()
-
-    # Unwrap a single ```json ... ``` / ``` ... ``` fenced block.
-    fenced = re.match(r"^```[a-zA-Z0-9]*\s*(.*?)\s*```$", s, re.DOTALL)
-    if fenced:
-        s = fenced.group(1).strip()
-
-    # Fast path: the whole reply is already valid JSON.
-    try:
-        return json.loads(s)
-    except json.JSONDecodeError:
-        pass
-
-    # Fallback: grab the outermost { ... } span and try that.
-    start, end = s.find("{"), s.rfind("}")
-    if start != -1 and end != -1 and end > start:
-        return json.loads(s[start : end + 1])
-
-    raise ValueError("No JSON object found in LLM response.")
+__all__ = ["PlannerAgent", "extract_json"]
 
 
 class PlannerAgent:
