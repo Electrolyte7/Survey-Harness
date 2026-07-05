@@ -11,3 +11,5 @@ def test_default_skill_manager_includes_mineru_and_sciverse_tools() -> None:
     assert "mineru_get_result" in names
     assert "sciverse_semantic_search" in names
     assert "sciverse_read_content" in names
+    assert "arxiv_search_papers" in names
+    assert "survey_build_literature_matrix" in names

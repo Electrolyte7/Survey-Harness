@@ -69,7 +69,15 @@ def test_load_settings_parses_and_dedupes_multiple_intern_keys(monkeypatch) -> N
 
     assert settings.intern_api_keys == ["key-one", "key-two", "key-three"]
     assert settings.intern_api_key == "key-one"  # first key stays primary (back-compat)
-    assert settings.intern_max_concurrency == 1  # sequential by default (round-robins keys)
+    assert settings.intern_max_concurrency == 3  # parallelizes across configured keys by default
+
+
+def test_load_settings_disables_intern_thinking_by_default(monkeypatch) -> None:
+    _no_dotenv(monkeypatch)
+
+    settings = config.load_settings()
+
+    assert settings.intern_thinking_mode is False
 
 
 def test_load_settings_single_key_stays_sequential_by_default(monkeypatch) -> None:

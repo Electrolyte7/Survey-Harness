@@ -72,6 +72,9 @@ def load_settings() -> Settings:
         if key and key not in all_keys:
             all_keys.append(key)
 
+    max_concurrency = os.getenv("INTERN_S2_MAX_CONCURRENCY")
+    default_concurrency = str(len(all_keys)) if len(all_keys) > 1 else "1"
+
     return Settings(
         intern_api_base=os.getenv("INTERN_S2_API_BASE_URL")
         or os.getenv("INTERN_API_BASE", "https://chat.intern-ai.org.cn"),
@@ -79,7 +82,7 @@ def load_settings() -> Settings:
         intern_api_key=all_keys[0] if all_keys else None,
         intern_model=os.getenv("INTERN_S2_MODEL") or os.getenv("INTERN_MODEL", "intern-s2-preview"),
         intern_timeout=int(os.getenv("INTERN_S2_TIMEOUT_SECONDS") or os.getenv("INTERN_TIMEOUT", "60")),
-        intern_thinking_mode=_env_bool("INTERN_S2_THINKING_MODE", default=True),
+        intern_thinking_mode=_env_bool("INTERN_S2_THINKING_MODE", default=False),
         intern_max_retries=int(os.getenv("INTERN_S2_MAX_RETRIES", "3")),
         sciverse_api_base=os.getenv("SCIVERSE_API_BASE_URL", "https://api.sciverse.space"),
         sciverse_api_token=os.getenv("SCIVERSE_API_TOKEN") or None,
@@ -87,11 +90,10 @@ def load_settings() -> Settings:
         discover_max_papers=int(os.getenv("DISCOVER_MAX_PAPERS") or "30"),
         evidence_top_k=int(os.getenv("EVIDENCE_TOP_K") or "6"),
         intern_api_keys=all_keys,
-        # Default: SEQUENTIAL (one request at a time), while still round-robining
-        # across all configured keys per request. This spreads load over the
-        # keys without the request bursts that trip the per-key RPM limit.
-        # Raise INTERN_S2_MAX_CONCURRENCY explicitly to opt back into concurrency.
-        intern_max_concurrency=int(os.getenv("INTERN_S2_MAX_CONCURRENCY") or "1"),
+        # Default: single-key runs stay sequential; multi-key runs parallelize
+        # up to the number of configured keys and round-robin requests through
+        # InternS2ClientPool. Override explicitly to tune API pressure.
+        intern_max_concurrency=int(max_concurrency or default_concurrency),
         survey_source=(os.getenv("SURVEY_SOURCE") or "both").strip().lower(),
         arxiv_fulltext_evidence=_env_bool("ARXIV_FULLTEXT_EVIDENCE", default=False),
         semantic_scholar_api_base=os.getenv("SEMANTIC_SCHOLAR_API_BASE")

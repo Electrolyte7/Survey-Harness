@@ -150,8 +150,19 @@ Official Intern-S2 defaults:
 ```dotenv
 INTERN_S2_API_BASE_URL=https://chat.intern-ai.org.cn/api/v1
 INTERN_S2_MODEL=intern-s2-preview
-INTERN_S2_THINKING_MODE=true
+INTERN_S2_THINKING_MODE=false
 ```
+
+For faster live runs, configure multiple Intern-S2 keys:
+
+```dotenv
+INTERN_S2_API_KEYS=key_two,key_three,key_four
+INTERN_S2_MAX_CONCURRENCY=3
+```
+
+When multiple keys are present, the harness round-robins requests through
+`InternS2ClientPool` and defaults concurrency to the number of configured keys.
+Set `INTERN_S2_MAX_CONCURRENCY=1` to force sequential execution.
 
 ## Run Mock Tests
 
