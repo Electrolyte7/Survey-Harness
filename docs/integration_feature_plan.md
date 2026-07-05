@@ -20,13 +20,20 @@ Already completed:
 - Reapplied and committed the local baseline work as `6de9972 chore: prepare c5ymerge integration base`.
 - Preserved the current evidence-grounded pipeline and its recent context compaction/PDF-print behavior.
 - Kept Intern-S2 load balancing, thinking-off defaults, and the enhanced literature matrix skill baseline.
+- Ported fable5 modern skill infrastructure in `c4928b8 feat: add stage-aware skill manager`.
+- Ported the new_skills research figure tool in `871b8f2 feat: add research figure generation skill`.
+- Ported judge_eval as a post-run evaluator in `0623ec0 feat: add post-run judge evaluation`.
+- Added deterministic `literature_matrix.json` artifact generation in `9a947b8 feat: write grounded literature matrix artifact`.
+- Added partial source failure tolerance in `529b55c fix: tolerate partial source failures`.
+- Current verification: `python -m pytest -q` passes with 154 tests.
 
 Immediate merge order:
 
-1. Port fable5 modern skill infrastructure only: `ToolSpec` metadata, stage-aware `SkillManager`, manifest, and context-budget-aware skill context.
-2. Complete new_skills skill migration on top of that infrastructure, especially research figure generation and richer survey review discovery/extraction helpers.
-3. Port the pushed `judge_eval` module into this branch without overwriting the current `run_pipeline.py`.
-4. Then continue with citation auditability, deterministic literature matrix artifacts, single-run stage memory, overview/figures, and author cleanup.
+1. Continue with citation auditability: citation map, bibliography rendering, and deterministic audit artifacts.
+2. Add single-run stage memory / artifact trail without long-term cross-run retrieval.
+3. Port overview image and paper figure extraction with safe asset routing.
+4. Add author cleanup.
+5. Optionally port bounded review orchestrator behind a disabled-by-default flag.
 
 Current constraint: do not wholesale merge any alternate pipeline/server from other branches.
 
