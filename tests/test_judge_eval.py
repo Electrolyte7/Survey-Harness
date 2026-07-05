@@ -146,6 +146,20 @@ def test_citation_precheck_flags_unknown_citations_and_matrix_gaps() -> None:
     assert result["matrix_rows_missing_evidence_ids"] == [1]
 
 
+def test_citation_precheck_resolves_numeric_citations_from_markdown_map() -> None:
+    result = citation_precheck(
+        {
+            "draft": "Supported claim [1]. Unknown claim [2].\n\n## Appendix: citation map\n- [1] `paper-a#0`",
+            "evidence": [{"evidence_id": "paper-a#0", "text": "Supported."}],
+        }
+    )
+
+    assert result["citation_count"] == 2
+    assert result["known_citation_count"] == 1
+    assert result["unknown_citation_ids"] == ["[2]"]
+    assert result["citation_link_precision"] == 0.5
+
+
 def test_evaluate_and_write_survey_artifacts_writes_json_and_markdown(tmp_path: Path) -> None:
     (tmp_path / "plan.json").write_text(json.dumps({"outline": ["A"]}), encoding="utf-8")
     (tmp_path / "report.md").write_text("# Survey\nClaim [E001]", encoding="utf-8")

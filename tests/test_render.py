@@ -117,6 +117,8 @@ def test_render_markdown_has_flagged_appendix() -> None:
     assert "UNCITED" in md
     assert "[2]" in md  # citation number for p1#1 (2nd evidence)
     assert "## Appendix: evidence bank" in md
+    assert "## Appendix: citation map" in md
+    assert "- [2] `p1#1`" in md
 
 
 def test_render_markdown_escapes_pipes_in_table_cells() -> None:

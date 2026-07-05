@@ -272,9 +272,22 @@ def _collect_evidence_ids(evidence: Any) -> set[str]:
 
 
 def _extract_citation_ids(text: str) -> list[str]:
-    ids = re.findall(r"\bE\d{3,}\b", text)
-    ids.extend(re.findall(r"\[([A-Za-z0-9_.:-]+#[0-9]+)\]", text))
+    citation_map = _extract_numeric_citation_map(text)
+    body = re.split(r"\n##\s+Appendix:\s+citation map\b", text, maxsplit=1, flags=re.IGNORECASE)[0]
+    ids = re.findall(r"\bE\d{3,}\b", body)
+    ids.extend(re.findall(r"\[([A-Za-z0-9_.:-]+#[0-9]+)\]", body))
+    for number in re.findall(r"\[(\d+)\]", body):
+        mapped = citation_map.get(int(number))
+        ids.append(mapped if mapped else f"[{number}]")
     return ids
+
+
+def _extract_numeric_citation_map(text: str) -> dict[int, str]:
+    mapping: dict[int, str] = {}
+    pattern = re.compile(r"^-\s*\[(\d+)\]\s+`([^`]+)`\s*$", re.MULTILINE)
+    for match in pattern.finditer(text):
+        mapping[int(match.group(1))] = match.group(2)
+    return mapping
 
 
 def _matrix_rows(matrix: Any) -> list[dict[str, Any]]:

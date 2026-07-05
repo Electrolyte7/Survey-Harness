@@ -1,6 +1,7 @@
 """Markdown report with inline [n] citations and a verification appendix."""
 from __future__ import annotations
 
+from ..citations import build_citation_map, citation_map_markdown
 from ..schemas import Cards, TaxonomyNode, TaxonomyResult, VerifiedSurvey
 from ._common import flagged_claims, paragraphs
 
@@ -39,7 +40,8 @@ def render_markdown(
     verified: VerifiedSurvey,
     evidences: list,
 ) -> str:
-    cite_no = {e.evidence_id: i + 1 for i, e in enumerate(evidences)}
+    citation_map = build_citation_map(evidences)
+    cite_no = citation_map.number_by_evidence_id
     verdict_by_claim = {v.claim_id: v for v in verified.verdicts}
     s = verified.summary
 
@@ -106,5 +108,7 @@ def render_markdown(
             ] if x
         )
         out.append(f"{cite_no[e.evidence_id]}. `{e.evidence_id}` ({e.claim_type}) — {e.evidence_text} _({prov})_")
+
+    out.append("\n" + citation_map_markdown(citation_map).rstrip())
 
     return "\n".join(out) + "\n"
