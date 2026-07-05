@@ -15,6 +15,7 @@ def test_default_skill_manager_includes_mineru_and_sciverse_tools() -> None:
     assert "sciverse_read_content" in names
     assert "arxiv_search_papers" in names
     assert "survey_build_literature_matrix" in names
+    assert "generate_research_figure" in names
 
 
 def test_stage_filtered_openai_tools_preserves_default_all_tools() -> None:
