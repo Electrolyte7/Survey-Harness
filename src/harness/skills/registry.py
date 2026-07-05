@@ -59,4 +59,4 @@ def build_default_skill_manager(
 
 def build_research_image_tools(client: ResearchImageClient | None = None):
     tools = build_image_generation_tools(client)
-    return [replace(tool, group="visualization", stage_tags=("export",)) for tool in tools]
+    return [replace(tool, group="visualization", stage_tags=("survey", "export")) for tool in tools]

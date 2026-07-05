@@ -37,6 +37,7 @@ def test_default_skill_manager_includes_mineru_sciverse_and_image_tools() -> Non
 def test_stage_filtering_and_manifest_export() -> None:
     manager = build_default_skill_manager()
 
+    survey_names = {tool["function"]["name"] for tool in manager.openai_tools(stage="survey")}
     plan_names = {tool["function"]["name"] for tool in manager.openai_tools(stage="plan")}
     retrieve_names = {tool["function"]["name"] for tool in manager.openai_tools(stage="retrieve")}
     parse_names = {tool["function"]["name"] for tool in manager.openai_tools(stage="parse")}
@@ -45,6 +46,8 @@ def test_stage_filtering_and_manifest_export() -> None:
     synthesize_names = {tool["function"]["name"] for tool in manager.openai_tools(stage="synthesize")}
     export_names = {tool["function"]["name"] for tool in manager.openai_tools(stage="export")}
 
+    assert "generate_research_figure" in survey_names
+    assert "generate_research_figure" in export_names
     assert "survey_plan_queries" in plan_names
     assert "sciverse_semantic_search" in retrieve_names
     assert "arxiv_search_papers" in retrieve_names
@@ -57,7 +60,6 @@ def test_stage_filtering_and_manifest_export() -> None:
     assert "survey_extract_evidence" in extract_names
     assert "survey_screen_records" in screen_names
     assert "survey_synthesize_gaps" in synthesize_names
-    assert "generate_research_figure" in export_names
     assert "survey_build_evidence_registry" in export_names
 
     manifest = manager.manifest(run_id="run-1", active_stage="survey")

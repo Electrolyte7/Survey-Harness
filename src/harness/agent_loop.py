@@ -12,15 +12,29 @@ class AgentLoop:
         self.llm = llm
         self.skill_manager = skill_manager
         self.max_tool_rounds = max_tool_rounds
+        self.last_artifact_paths: list[str] = []
 
-    def run(self, user_message: str, system_message: str | None = None, stage: str | None = None) -> str:
+    def run(
+        self,
+        user_message: str,
+        system_message: str | None = None,
+        stage: str | None = None,
+        bundle_names: list[str] | None = None,
+        allow_named_tool_fallback: bool = True,
+    ) -> str:
         messages: list[dict[str, Any]] = []
+        self.last_artifact_paths = []
         if system_message:
             messages.append({"role": "system", "content": system_message})
         messages.append({"role": "user", "content": user_message})
 
-        bundle_names = self._choose_bundle_names(user_message=user_message, system_message=system_message, stage=stage)
-        tools = self.skill_manager.openai_tools(stage=stage, bundle_names=bundle_names)
+        selected_bundle_names = self._choose_bundle_names(
+            user_message=user_message,
+            system_message=system_message,
+            stage=stage,
+            forced_bundle_names=bundle_names,
+        )
+        tools = self.skill_manager.openai_tools(stage=stage, bundle_names=selected_bundle_names)
         if not tools:
             tools = self.skill_manager.openai_tools(stage=stage)
 
@@ -28,7 +42,9 @@ class AgentLoop:
         for _ in range(self.max_tool_rounds + 1):
             response = self.llm.complete(messages=messages, tools=tools)
             if not response.tool_calls:
-                fallback = None if saw_tool_call else self._maybe_execute_named_tool(user_message)
+                fallback = None
+                if allow_named_tool_fallback and not saw_tool_call:
+                    fallback = self._maybe_execute_named_tool(user_message)
                 if fallback is not None:
                     return fallback
                 return response.content
@@ -43,6 +59,9 @@ class AgentLoop:
             )
             for call in response.tool_calls:
                 result = self.skill_manager.execute(call.name, call.arguments, stage=stage)
+                artifact_path = result.get("artifact_path") if isinstance(result, dict) else None
+                if isinstance(artifact_path, str) and artifact_path:
+                    self.last_artifact_paths.append(artifact_path)
                 messages.append(
                     {
                         "role": "tool",
@@ -52,11 +71,22 @@ class AgentLoop:
                 )
         raise RuntimeError(f"Agent loop exceeded max_tool_rounds={self.max_tool_rounds}")
 
-    def _choose_bundle_names(self, user_message: str, system_message: str | None, stage: str | None) -> list[str] | None:
+    def _choose_bundle_names(
+        self,
+        user_message: str,
+        system_message: str | None,
+        stage: str | None,
+        forced_bundle_names: list[str] | None = None,
+    ) -> list[str] | None:
         current_context_chars = len(user_message) + len(system_message or "")
         catalog = self.skill_manager.rank_bundles(stage=stage, task_text=user_message, context_chars=current_context_chars)
         if not catalog:
             return None
+
+        if forced_bundle_names is not None:
+            allowed = {bundle["name"] for bundle in catalog}
+            chosen = [name for name in forced_bundle_names if name in allowed]
+            return chosen or None
 
         bundle_names = self.skill_manager.budgeted_bundle_names(
             stage=stage,

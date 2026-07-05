@@ -98,6 +98,10 @@ class HarnessPipeline:
         evidence_cards = self._maybe_enrich_with_mineru(evidence_cards)
         section_plans = self._build_section_plans(plan, evidence_cards)
 
+        figure_enabled = self.settings.enable_research_figures if include_research_figure is None else include_research_figure
+        if figure_enabled:
+            self._register_research_image_skill(run_dir)
+
         section_drafts: list[SectionDraft] = []
         audit_findings: list[AuditFinding] = []
         for section_plan in section_plans:
@@ -106,13 +110,24 @@ class HarnessPipeline:
             elif self._is_conclusion_section(section_plan.title):
                 draft = self._build_conclusion_section(section_plan, plan, section_drafts, evidence_cards)
             else:
-                draft = self._draft_section(section_plan, evidence_cards)
+                draft = self._draft_section(
+                    section_plan,
+                    evidence_cards,
+                    enable_research_figures=figure_enabled,
+                )
             findings = self._audit_section(section_plan, draft, evidence_cards)
             if self._needs_repair(findings):
                 draft = self._repair_section(section_plan, draft, evidence_cards, findings)
                 findings = self._audit_section(section_plan, draft, evidence_cards)
             section_drafts.append(draft)
             audit_findings.extend(findings)
+
+        section_drafts = [
+            draft.model_copy(
+                update={"figure_paths": [self._relative_run_path(run_dir, path) for path in draft.figure_paths]}
+            )
+            for draft in section_drafts
+        ]
 
         citation_records, evidence_to_citation_id = build_citation_bundle(evidence_cards)
         citation_mentions = build_citation_mentions(section_drafts, evidence_to_citation_id, citation_records)
@@ -140,9 +155,8 @@ class HarnessPipeline:
             )
             memory_hits = memory_store.context_payload(plan.normalized_topic or plan.topic)
 
-        figure_paths: list[str] = []
-        figure_enabled = self.settings.enable_research_figures if include_research_figure is None else include_research_figure
-        if figure_enabled:
+        figure_paths = [self._relative_run_path(run_dir, path) for draft in section_drafts for path in draft.figure_paths]
+        if figure_enabled and not figure_paths:
             self._register_research_image_skill(run_dir)
             figure_paths = self._maybe_generate_research_figure(run_id, run_dir, plan, section_plans, section_drafts, evidence_cards)
 
@@ -393,13 +407,35 @@ class HarnessPipeline:
             )
         return section_plans
 
-    def _draft_section(self, section_plan: SectionPlan, evidence_cards: list[EvidenceCard]) -> SectionDraft:
+    def _draft_section(
+        self,
+        section_plan: SectionPlan,
+        evidence_cards: list[EvidenceCard],
+        enable_research_figures: bool = False,
+    ) -> SectionDraft:
         selected_cards = [card for card in evidence_cards if card.evidence_id in section_plan.evidence_ids]
         prompt = self._build_section_prompt(section_plan, selected_cards)
         try:
-            raw_output = self.llm.chat(prompt)
+            loop: AgentLoop | None = None
+            if enable_research_figures and hasattr(self.llm, "complete"):
+                loop = AgentLoop(self.llm, self.skill_manager, max_tool_rounds=4)
+                raw_output = loop.run(
+                    user_message=prompt,
+                    system_message=(
+                        "You are drafting one section of a local academic survey. "
+                        "If a publication-style figure would help this section, call generate_research_figure before finishing. "
+                        "Return strict JSON only."
+                    ),
+                    stage="survey",
+                    bundle_names=["visualization"],
+                    allow_named_tool_fallback=False,
+                )
+            else:
+                raw_output = self.llm.chat(prompt)
             data = extract_json(raw_output)
             draft = SectionDraft.model_validate(self._normalize_section_draft_payload(section_plan, data))
+            if loop and loop.last_artifact_paths:
+                draft = draft.model_copy(update={"figure_paths": list(loop.last_artifact_paths)})
             if not draft.claims or not draft.paragraphs:
                 raise ValueError("Section draft missing claims or paragraphs")
             return draft
@@ -522,6 +558,7 @@ class HarnessPipeline:
 You are drafting one section of a local academic survey.
 Use only the evidence cards provided below.
 Return strict JSON only. Do not add prose outside JSON.
+If a publication-style figure would improve the section, call generate_research_figure and place any returned artifact paths into figure_paths.
 
 Active tools: {", ".join(active_context["active_tools"]) or "none"}
 SECTION_ID: {section_plan.section_id}
@@ -544,7 +581,8 @@ Required JSON shape:
   ],
   "paragraphs": [
     {{"paragraph_id": "...", "text": "...", "claim_ids": ["..."]}}
-  ]
+  ],
+  "figure_paths": ["relative/or/absolute/path.png"]
 }}
 """
 
@@ -556,6 +594,7 @@ Required JSON shape:
         payload.setdefault("summary", section_plan.purpose)
         payload.setdefault("claims", [])
         payload.setdefault("paragraphs", [])
+        payload.setdefault("figure_paths", [])
         payload.setdefault("evidence_ids", section_plan.evidence_ids)
         payload.setdefault("status", "draft")
         return payload
@@ -604,6 +643,7 @@ Required JSON shape:
             claims=claims,
             paragraphs=paragraphs,
             evidence_ids=section_plan.evidence_ids,
+            figure_paths=[],
             status="draft",
         )
 
@@ -674,8 +714,11 @@ Required JSON shape:
                 citation_suffix = self._citation_suffix(paragraph, draft, evidence_to_citation_id, citation_records)
                 lines.append(f"{paragraph.text}{citation_suffix}")
                 lines.append("")
-            if figure_paths and self._is_methodology_section(draft.title):
-                lines.extend(self._render_figure_block(figure_paths, draft.title))
+            section_figure_paths = draft.figure_paths or (
+                figure_paths if figure_paths and self._is_methodology_section(draft.title) else []
+            )
+            if section_figure_paths:
+                lines.extend(self._render_figure_block(section_figure_paths, draft.title))
 
         lines.append("## References")
         lines.append("")
@@ -904,12 +947,7 @@ Required JSON shape:
         artifact_path = result.get("artifact_path")
         if not isinstance(artifact_path, str) or not artifact_path:
             return []
-        path = Path(artifact_path)
-        try:
-            relative = path.relative_to(run_dir).as_posix()
-        except ValueError:
-            relative = path.as_posix()
-        return [relative]
+        return [self._relative_run_path(run_dir, artifact_path)]
 
     def _build_research_figure_prompt(
         self,
@@ -929,6 +967,14 @@ Required JSON shape:
             "The figure should read like a taxonomy or review roadmap rather than a decorative illustration."
         )
         return prompt, labels[:8]
+
+    @staticmethod
+    def _relative_run_path(run_dir: Path, artifact_path: str) -> str:
+        path = Path(artifact_path)
+        try:
+            return path.relative_to(run_dir).as_posix()
+        except ValueError:
+            return path.as_posix()
 
     def _render_references(self, evidence_cards: list[EvidenceCard]) -> list[str]:
         reference_lines: list[str] = []

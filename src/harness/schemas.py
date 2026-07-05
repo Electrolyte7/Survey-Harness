@@ -114,6 +114,7 @@ class SectionDraft(BaseModel):
     claims: list[Claim] = Field(default_factory=list)
     paragraphs: list[DraftParagraph] = Field(default_factory=list)
     evidence_ids: list[str] = Field(default_factory=list)
+    figure_paths: list[str] = Field(default_factory=list)
     status: str = "draft"
 
 

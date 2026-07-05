@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 
 import pytest
 
 from src.harness.config import Settings
+from src.harness.llm.intern_s2 import LLMResponse, LLMToolCall
 from src.harness.llm.mock import MockLLM
 from src.harness.pipeline import HarnessPipeline
 from src.harness.skills.manager import SkillManager
@@ -151,9 +154,83 @@ def test_live_mode_disables_mock_retrieval_fallback(tmp_path: Path) -> None:
 
 
 
-def test_mock_survey_pipeline_can_generate_optional_figure(tmp_path: Path, monkeypatch) -> None:
+def test_mock_survey_pipeline_can_generate_inline_figure_during_drafting(tmp_path: Path, monkeypatch) -> None:
     settings = Settings(output_dir=tmp_path / "outputs", log_dir=tmp_path / "logs", enable_research_figures=True)
-    pipeline = HarnessPipeline(force_mock=True, settings=settings, llm=MockLLM())
+
+    class DraftingFigureLLM(MockLLM):
+        def complete(self, messages, tools=None, **kwargs):
+            prompt = next((message["content"] for message in reversed(messages) if message["role"] == "user"), "")
+            title_match = re.search(r"SECTION_TITLE:\s*(.+)", prompt)
+            section_title = title_match.group(1).strip() if title_match else "Unknown"
+            section_id_match = re.search(r"SECTION_ID:\s*(S\d+)", prompt)
+            section_id = section_id_match.group(1).strip() if section_id_match else "S00"
+            evidence_match = re.search(r"ALLOWED_EVIDENCE_IDS:\s*(.+)", prompt)
+            evidence_ids = [item.strip() for item in evidence_match.group(1).split(",") if item.strip()] if evidence_match else []
+
+            if section_title == "Introduction" and not any(message["role"] == "tool" for message in messages):
+                arguments = {
+                    "prompt": "draw a compact survey figure for the introduction",
+                    "filename": "intro-figure.png",
+                    "size": "1024x1024",
+                }
+                return LLMResponse(
+                    content="",
+                    tool_calls=[
+                        LLMToolCall(
+                            id="call-1",
+                            name="generate_research_figure",
+                            arguments_json=json.dumps(arguments, ensure_ascii=False),
+                            arguments=arguments,
+                            raw={},
+                        )
+                    ],
+                    finish_reason="tool_calls",
+                    model="intern-s2-preview",
+                    metadata={},
+                    raw={},
+                )
+
+            figure_paths = []
+            for message in messages:
+                if message["role"] != "tool":
+                    continue
+                try:
+                    tool_result = json.loads(message["content"])
+                except json.JSONDecodeError:
+                    continue
+                artifact_path = tool_result.get("artifact_path")
+                if isinstance(artifact_path, str) and artifact_path:
+                    figure_paths.append(artifact_path)
+
+            payload = {
+                "section_id": section_id,
+                "title": section_title,
+                "summary": f"{section_title} summary.",
+                "claims": [
+                    {
+                        "claim_id": f"{section_id}.c1",
+                        "text": f"{section_title} is grounded in the available evidence.",
+                        "evidence_ids": evidence_ids[:1] or [f"{section_id}.E1"],
+                        "confidence": 0.9,
+                    }
+                ],
+                "paragraphs": [
+                    {
+                        "paragraph_id": f"{section_id}.p1",
+                        "text": f"{section_title} is grounded in the available evidence.",
+                        "claim_ids": [f"{section_id}.c1"],
+                    }
+                ],
+                "figure_paths": figure_paths if section_title == "Introduction" else [],
+            }
+            return LLMResponse(
+                content=json.dumps(payload, ensure_ascii=False),
+                tool_calls=[],
+                finish_reason="stop",
+                model="intern-s2-preview",
+                metadata={},
+                raw={},
+            )
 
     def fake_register_research_image_skill(self: HarnessPipeline, run_dir: Path) -> None:
         def handler(arguments: dict[str, object]) -> dict[str, object]:
@@ -182,18 +259,22 @@ def test_mock_survey_pipeline_can_generate_optional_figure(tmp_path: Path, monke
                 },
                 handler=handler,
                 group="visualization",
-                stage_tags=("export",),
+                stage_tags=("survey", "export"),
             ),
             replace=True,
         )
 
     monkeypatch.setattr(HarnessPipeline, "_register_research_image_skill", fake_register_research_image_skill)
 
+    pipeline = HarnessPipeline(force_mock=True, settings=settings, llm=DraftingFigureLLM())
     result = pipeline.run_survey("World Models", include_research_figure=True)
     run_dir = Path(result.run_manifest.output_dir)
+    intro_draft = next(draft for draft in result.section_drafts if draft.title == "Introduction")
 
-    assert result.draft.figure_paths
-    figure_path = run_dir / result.draft.figure_paths[0]
+    assert intro_draft.figure_paths
+    assert result.draft.figure_paths == intro_draft.figure_paths
+    figure_path = run_dir / intro_draft.figure_paths[0]
     assert figure_path.exists()
     assert figure_path.read_bytes() == b"fake-image"
-    assert result.artifact_index["survey_figure"] == result.draft.figure_paths[0]
+    assert "![Figure 1. Introduction]" in result.draft.markdown
+    assert result.artifact_index["survey_figure"] == intro_draft.figure_paths[0]
