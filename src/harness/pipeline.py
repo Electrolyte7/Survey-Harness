@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import base64
+import mimetypes
+import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from pathlib import Path
 from typing import Callable, TypeVar
 
 from .agents.card_agent import CardAgent
@@ -32,6 +36,7 @@ from .schemas import (
     VerifiedSurvey,
 )
 from .skills.adapters.survey_review import build_literature_matrix
+from .skills.adapters.image_generation import ResearchImageClient
 from .sources import (
     ArxivSource,
     CompositeSource,
@@ -364,12 +369,23 @@ class HarnessPipeline:
         evidences = evidences if evidences is not None else self._load_evidence()
         self.logger.info("Stage render")
         self._write_literature_matrix(discovery, cards, evidences)
+        overview_image = None
+        if self.settings.enable_overview_image:
+            overview_image = self.run_overview_image(
+                topic,
+                discovery=discovery,
+                cards=cards,
+                taxonomy=taxonomy,
+                verified=verified,
+                evidences=evidences,
+            )
 
         title = verified.draft.title or f"{topic}: An Evidence-Grounded Survey"
         subtitle = verified.draft.subtitle
         html = render_html(
             title=title, subtitle=subtitle, discovery=discovery, cards=cards,
             taxonomy=taxonomy, verified=verified, evidences=evidences,
+            overview_image=_renderable_overview_image(overview_image),
         )
         md = render_markdown(
             title=title, subtitle=subtitle, cards=cards,
@@ -381,6 +397,47 @@ class HarnessPipeline:
         write_text(md_path, md)
         self.logger.info("Wrote %s and %s", html_path, md_path)
         return {"html": str(html_path), "markdown": str(md_path)}
+
+    # ----------------------------------------------------------- overview img
+    def run_overview_image(
+        self,
+        topic: str,
+        *,
+        discovery: Discovery | None = None,
+        cards: Cards | None = None,
+        taxonomy: TaxonomyResult | None = None,
+        verified: VerifiedSurvey | None = None,
+        evidences: list[Evidence] | None = None,
+        client: ResearchImageClient | None = None,
+    ) -> dict:
+        discovery = discovery or self._load_discovery()
+        cards = cards or self._load_cards()
+        taxonomy = taxonomy or self._load_taxonomy()
+        verified = verified or self._load_verified()
+        evidences = evidences if evidences is not None else self._load_evidence()
+        self.logger.info("Stage overview image")
+
+        out_dir = self.settings.output_dir / "overview"
+        image_client = client or ResearchImageClient(output_dir=out_dir)
+        request = _overview_image_request(topic, discovery, cards, taxonomy, verified, evidences)
+        try:
+            result = image_client.generate_research_figure(request)
+        except Exception as exc:
+            result = {
+                "ok": False,
+                "error_type": type(exc).__name__,
+                "message": str(exc),
+                "retryable": False,
+            }
+        metadata = {
+            **result,
+            "caption": _overview_caption(topic, discovery),
+            "request": {k: v for k, v in request.items() if k != "prompt"},
+        }
+        write_json(self._p("overview_image.json"), metadata)
+        if not result.get("ok"):
+            self.logger.warning("Overview image generation skipped/failed: %s", result.get("message"))
+        return metadata
 
     # ------------------------------------------------------------------- all
     def run_all(self, topic: str, inject_false_claim: bool = False) -> dict[str, str]:
@@ -527,3 +584,103 @@ def _backfill_papers(selected: list, pool: list, target: int) -> list:
         seen.add(key)
         result.append(paper)
     return result
+
+
+def _overview_image_request(
+    topic: str,
+    discovery: Discovery,
+    cards: Cards,
+    taxonomy: TaxonomyResult,
+    verified: VerifiedSurvey,
+    evidences: list[Evidence],
+) -> dict:
+    root_names = [root.name for root in taxonomy.roots[:6] if root.name]
+    timeline = [
+        f"{entry.year or 'n.d.'}: {entry.title or entry.paper_id}"
+        for entry in taxonomy.timeline[:6]
+    ]
+    findings = [
+        value
+        for card in cards.cards[:8]
+        for value in [card.main_results or card.core_idea or card.method]
+        if value
+    ][:8]
+    evidence_ids = [e.evidence_id for e in evidences[:12]]
+    flagged = sum(
+        verified.summary.get(key, 0)
+        for key in ["partially_supported", "unsupported", "overclaim", "uncited"]
+    )
+    figure_type = "taxonomy" if root_names else "evidence_gap_map"
+    prompt = (
+        f"Design one overview figure for an evidence-grounded literature survey on {topic}. "
+        "Show the research landscape, major method families, evidence flow, and open gaps. "
+        "Prefer compact labeled blocks, arrows, grouped themes, and a journal-ready layout. "
+        "Do not add paper titles, citations, numbers, or benchmark claims beyond the supplied context."
+    )
+    return {
+        "prompt": prompt,
+        "figure_type": figure_type,
+        "survey_topic": topic,
+        "paper_context": (
+            f"{len(discovery.papers)} papers, {len(evidences)} evidence snippets, "
+            f"{flagged} flagged verification items."
+        ),
+        "taxonomy_nodes": root_names,
+        "key_findings": findings,
+        "evidence_ids": evidence_ids,
+        "panel_plan": [
+            "left: discovery and evidence grounding",
+            "center: taxonomy of major method families",
+            "right: synthesis gaps and future directions",
+        ],
+        "layout": "three-panel horizontal scientific schematic with clear section labels",
+        "must_include": root_names + timeline[:3],
+        "must_not_include": [
+            "fabricated citation counts",
+            "fake author names",
+            "unsupported numerical benchmark values",
+            "decorative clip-art",
+        ],
+        "caption": _overview_caption(topic, discovery),
+        "caption_style": "concise survey-paper figure caption",
+        "constraints": [
+            "Every factual label must come from taxonomy_nodes, key_findings, or paper_context.",
+            "If evidence is too sparse, represent categories conceptually rather than inventing details.",
+            "Use legible text and restrained colors suitable for a review paper.",
+        ],
+        "filename": "overview.png",
+        "size": os.getenv("OPENAI_IMAGE_SIZE") or "1024x1024",
+        "quality": os.getenv("OPENAI_IMAGE_QUALITY") or "auto",
+    }
+
+
+def _overview_caption(topic: str, discovery: Discovery) -> str:
+    return (
+        f"Generated overview figure for the {topic} survey, summarizing "
+        f"{len(discovery.papers)} discovered papers into evidence-grounded themes."
+    )
+
+
+def _renderable_overview_image(metadata: dict | None) -> dict | None:
+    if not metadata or not metadata.get("ok") or not metadata.get("artifact_path"):
+        return None
+    artifact_path = Path(metadata["artifact_path"])
+    src = _data_uri(artifact_path) or _relative_artifact_path(artifact_path)
+    if not src:
+        return None
+    return {"path": src, "caption": metadata.get("caption") or "Generated overview figure."}
+
+
+def _data_uri(path: Path) -> str:
+    if not path.exists() or not path.is_file():
+        return ""
+    mime_type = mimetypes.guess_type(str(path))[0] or "image/png"
+    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:{mime_type};base64,{encoded}"
+
+
+def _relative_artifact_path(path: Path) -> str:
+    try:
+        return path.relative_to(path.parents[1]).as_posix()
+    except (IndexError, ValueError):
+        return path.name

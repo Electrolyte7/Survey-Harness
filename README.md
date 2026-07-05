@@ -142,8 +142,9 @@ Edit `.env` and fill in:
 - `INTERN_S2_API_KEY` or the backward-compatible `INTERN_API_KEY`
 - `MINERU_API_KEY` for MinerU precise API. The default lightweight Agent API can run without a token.
 - `SCIVERSE_API_TOKEN`
+- `OPENAI_IMAGE_API_KEY` when `ENABLE_OVERVIEW_IMAGE=true` and you want the report to include an automatically generated overview figure
 
-Do not commit `.env`. It is ignored by `.gitignore`.
+For hackathon debugging this branch keeps `.env` available locally; avoid sharing production keys outside the team.
 
 Official Intern-S2 defaults:
 
@@ -163,6 +164,15 @@ INTERN_S2_MAX_CONCURRENCY=3
 When multiple keys are present, the harness round-robins requests through
 `InternS2ClientPool` and defaults concurrency to the number of configured keys.
 Set `INTERN_S2_MAX_CONCURRENCY=1` to force sequential execution.
+
+## Overview Figure Generation
+
+`ENABLE_OVERVIEW_IMAGE=true` runs a non-blocking overview figure step before
+rendering. It reuses the `generate_research_figure` skill adapter, writes
+`overview_image.json` plus `overview/overview.png`, and embeds the image directly
+into `report.html` so the web preview can display it without a separate static
+asset route. If the image API fails, the report still renders and the failure is
+recorded in `overview_image.json`.
 
 ## Run Mock Tests
 
@@ -226,7 +236,7 @@ python -m pytest tests -q
 Expected current result:
 
 ```text
-67 passed
+170 passed
 ```
 
 Tests use dependency injection (fake LLM / fake HTTP session) and never hit the
@@ -239,6 +249,7 @@ The full pipeline writes to `outputs/`:
 
 - `plan.json`, `discovery.json`, `evidence.jsonl`, `cards.json`, `taxonomy.json`, `draft.json`, `verified.json`
 - `report.html` (self-contained, open in a browser) and `report.md`
+- `overview_image.json` and `overview/overview.png` when overview image generation is enabled
 - `logs/run.log`
 
 `outputs/` and `logs/` are runtime artifacts and should not be committed.

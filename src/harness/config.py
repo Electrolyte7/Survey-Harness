@@ -51,6 +51,8 @@ class Settings:
     llm_prompt_budget_tokens: int = 12000
     writer_evidence_top_k: int = 12
     writer_rolling_synthesis: bool = False
+    # Generate a non-blocking overview figure before rendering the final report.
+    enable_overview_image: bool = True
 
     @property
     def intern_api_url(self) -> str:
@@ -111,6 +113,7 @@ def load_settings() -> Settings:
         llm_prompt_budget_tokens=int(os.getenv("LLM_PROMPT_BUDGET_TOKENS") or "12000"),
         writer_evidence_top_k=int(os.getenv("WRITER_EVIDENCE_TOP_K") or "12"),
         writer_rolling_synthesis=_env_bool("WRITER_ROLLING_SYNTHESIS", default=False),
+        enable_overview_image=_env_bool("ENABLE_OVERVIEW_IMAGE", default=True),
         output_dir=Path(os.getenv("OUTPUT_DIR", "outputs")),
         log_dir=Path(os.getenv("LOG_DIR", "logs")),
     )

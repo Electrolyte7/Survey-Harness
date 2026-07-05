@@ -67,6 +67,9 @@ table{border-collapse:collapse;width:100%;font:400 15px/1.5 "Avenir Next",Avenir
 th{font:600 11px/1.4 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:0.08em;text-transform:uppercase;color:var(--muted);
 text-align:left;padding:8px 14px 8px 0;border-bottom:1.5px solid var(--ink)}
 td{padding:9px 14px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.overview-figure{margin:26px 0 38px}
+.overview-figure img{display:block;width:100%;height:auto;border:1px solid var(--line);background:#fffdf8}
+.overview-figure figcaption{color:var(--muted);font:italic 14px/1.5 Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif;margin-top:8px}
 details{border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 0;margin:0;background:transparent}
 summary{cursor:pointer;font:600 17px/1.4 "Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,Charter,serif}
 .field{margin:6px 0;font-size:16px}.field b{color:var(--muted);font:600 13px/1.5 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;letter-spacing:0.03em}
@@ -192,6 +195,7 @@ def render_html(
     taxonomy: TaxonomyResult,
     verified: VerifiedSurvey,
     evidences: list,
+    overview_image: dict[str, Any] | None = None,
 ) -> str:
     cite_no = {e.evidence_id: i + 1 for i, e in enumerate(evidences)}
     verdict_by_claim = {v.claim_id: v for v in verified.verdicts}
@@ -227,6 +231,15 @@ def render_html(
     p.append(f"<h1>{_esc(title)}</h1>")
     if subtitle:
         p.append(f"<p class='subtitle'>{_esc(subtitle)}</p>")
+    if overview_image and overview_image.get("path"):
+        caption = overview_image.get("caption") or "Generated overview figure."
+        p.append("<h2>Overview Figure</h2>")
+        p.append(
+            "<figure class='overview-figure'>"
+            f"<img src=\"{_esc(overview_image['path'])}\" alt=\"{_esc(caption)}\">"
+            f"<figcaption>{_esc(caption)}</figcaption>"
+            "</figure>"
+        )
     s = verified.summary
     total_claims = sum(s.values()) if s else 0
     flagged = len(flagged_list)  # matches the "needing attention" list exactly

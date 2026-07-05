@@ -82,6 +82,18 @@ def test_render_html_has_a4_pdf_download_button() -> None:
     assert "afterprint" in html  # …and restored afterwards
 
 
+def test_render_html_can_include_overview_image() -> None:
+    discovery, cards, taxonomy, verified, evidences = _bundle()
+    html = render_html(
+        title="World Models: Survey", subtitle="Grounded.", discovery=discovery,
+        cards=cards, taxonomy=taxonomy, verified=verified, evidences=evidences,
+        overview_image={"path": "overview/overview.png", "caption": "Overview figure"},
+    )
+    assert "Overview Figure" in html
+    assert '<img src="overview/overview.png"' in html
+    assert "Overview figure" in html
+
+
 def test_render_html_escapes_untrusted_text() -> None:
     discovery, cards, taxonomy, verified, evidences = _bundle()
     verified.draft.sections[0].claims[0].sentence = "<script>alert(1)</script>"
