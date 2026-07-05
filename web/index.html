@@ -1,0 +1,859 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Survey Harness</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1020;
+      --panel: #11182b;
+      --panel-2: #151f36;
+      --border: rgba(148, 163, 184, 0.18);
+      --text: #e5eefc;
+      --muted: #94a3b8;
+      --accent: #7dd3fc;
+      --accent-2: #a78bfa;
+      --good: #34d399;
+      --warn: #fbbf24;
+      --bad: #f87171;
+      --shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at top left, rgba(125, 211, 252, 0.08), transparent 24%),
+        radial-gradient(circle at top right, rgba(167, 139, 250, 0.10), transparent 28%),
+        linear-gradient(180deg, #090d19 0%, #0b1020 100%);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    a { color: var(--accent); }
+    button, input, label { font: inherit; }
+    .shell {
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 22px 28px 14px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(7, 10, 20, 0.7);
+      backdrop-filter: blur(18px);
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .mark {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      box-shadow: 0 12px 40px rgba(125, 211, 252, 0.24);
+    }
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      letter-spacing: 0.02em;
+    }
+    .subtitle { color: var(--muted); font-size: 13px; margin-top: 3px; }
+    .status-pill {
+      padding: 10px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.03);
+      color: var(--muted);
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      font-size: 13px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.10); }
+    .toolbar {
+      display: grid;
+      grid-template-columns: 1.6fr auto auto;
+      gap: 14px;
+      padding: 16px 28px 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    .card {
+      background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.015));
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: var(--shadow);
+    }
+    .compose {
+      padding: 16px;
+      display: grid;
+      gap: 12px;
+    }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .compose input[type="text"] {
+      width: 100%;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.03);
+      color: var(--text);
+      border-radius: 14px;
+      padding: 14px 16px;
+      outline: none;
+    }
+    .compose input[type="text"]:focus { border-color: rgba(125, 211, 252, 0.65); box-shadow: 0 0 0 4px rgba(125, 211, 252, 0.08); }
+    .toggles { display: flex; flex-wrap: wrap; gap: 14px; color: var(--muted); font-size: 13px; }
+    .toggle { display: inline-flex; align-items: center; gap: 8px; }
+    .btn {
+      border: 1px solid rgba(125, 211, 252, 0.24);
+      background: linear-gradient(135deg, rgba(125, 211, 252, 0.18), rgba(167, 139, 250, 0.18));
+      color: var(--text);
+      border-radius: 14px;
+      padding: 12px 16px;
+      cursor: pointer;
+      font-weight: 600;
+      transition: transform .15s ease, border-color .15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); border-color: rgba(125, 211, 252, 0.42); }
+    .btn.secondary {
+      background: rgba(255,255,255,0.03);
+      border-color: var(--border);
+      font-weight: 500;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1.25fr) 420px;
+      gap: 16px;
+      padding: 16px 28px 28px;
+      min-height: 0;
+    }
+    .pane {
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .pane > .pane-head {
+      padding: 16px 16px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+    }
+    .pane > .pane-head h2 {
+      margin: 0;
+      font-size: 14px;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      color: #dbeafe;
+    }
+    .pane > .pane-head span { color: var(--muted); font-size: 12px; }
+    .scroll {
+      overflow: auto;
+      min-height: 0;
+      padding: 14px;
+    }
+    .run-item {
+      padding: 12px 12px 10px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin-bottom: 10px;
+      background: rgba(255,255,255,0.02);
+      cursor: pointer;
+      transition: border-color .15s ease, transform .15s ease;
+    }
+    .run-item:hover { transform: translateY(-1px); border-color: rgba(125, 211, 252, 0.35); }
+    .run-item.active { border-color: rgba(125, 211, 252, 0.8); box-shadow: 0 0 0 2px rgba(125, 211, 252, 0.08) inset; }
+    .run-title { font-weight: 600; margin-bottom: 4px; }
+    .run-meta { font-size: 12px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.03);
+      color: var(--muted);
+    }
+    .badge.good { color: var(--good); }
+    .badge.warn { color: var(--warn); }
+    .badge.bad { color: var(--bad); }
+    .preview {
+      display: grid;
+      grid-template-rows: auto 1fr;
+      min-height: 0;
+    }
+    .preview-head {
+      padding: 16px 16px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .preview-head h3 { margin: 0; font-size: 16px; }
+    .content {
+      padding: 18px;
+      overflow: auto;
+      min-height: 0;
+      line-height: 1.55;
+      font-size: 14px;
+    }
+    .content h1, .content h2, .content h3 { line-height: 1.2; margin: 1.2em 0 0.5em; }
+    .content h1 { font-size: 28px; }
+    .content h2 { font-size: 20px; }
+    .content h3 { font-size: 16px; }
+    .content p { margin: 0.65em 0; color: #dbeafe; }
+    .content ul, .content ol { margin: 0.6em 0 0.8em 1.2em; color: #dbeafe; }
+    .content li { margin: 0.2em 0; }
+    .content code { background: rgba(148,163,184,0.14); padding: 0.1em 0.35em; border-radius: 6px; }
+    .content img { max-width: 100%; border-radius: 14px; border: 1px solid var(--border); }
+    .content a { color: var(--accent); }
+    .placeholder {
+      padding: 24px;
+      color: var(--muted);
+      border: 1px dashed var(--border);
+      border-radius: 16px;
+      background: rgba(255,255,255,0.02);
+    }
+    .side-grid {
+      display: grid;
+      gap: 12px;
+      min-height: 0;
+    }
+    .detail-card {
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      background: rgba(255,255,255,0.02);
+    }
+    .detail-card h4 { margin: 0 0 10px; font-size: 13px; color: #dbeafe; text-transform: uppercase; letter-spacing: 0.02em; }
+    .kv { display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; font-size: 13px; color: var(--muted); }
+    .kv strong { color: var(--text); font-weight: 600; }
+    .artifact-list { display: grid; gap: 8px; }
+    .artifact-item {
+      display: block;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      text-decoration: none;
+      color: var(--text);
+      background: rgba(255,255,255,0.02);
+    }
+    .artifact-item:hover { border-color: rgba(125, 211, 252, 0.35); }
+    .note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+    .mini-list {
+      display: grid;
+      gap: 8px;
+    }
+    .mini-item {
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(255,255,255,0.02);
+    }
+    .mini-item.clickable {
+      cursor: pointer;
+      transition: border-color .15s ease, transform .15s ease;
+    }
+    .mini-item.clickable:hover {
+      transform: translateY(-1px);
+      border-color: rgba(125, 211, 252, 0.35);
+    }
+    .mini-title {
+      font-weight: 600;
+      color: var(--text);
+    }
+    .mini-meta {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 3px;
+      line-height: 1.45;
+    }
+    .mini-list code {
+      background: rgba(148,163,184,0.14);
+      padding: 0.08em 0.35em;
+      border-radius: 6px;
+    }
+      main { grid-template-columns: 1fr; }
+      .toolbar { grid-template-columns: 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { scroll-behavior: auto !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="brand">
+        <div class="mark" aria-hidden="true"></div>
+        <div>
+          <h1>Survey Harness</h1>
+          <div class="subtitle">Local provenance-first literature review builder</div>
+        </div>
+      </div>
+      <div class="status-pill"><span class="dot" id="status-dot"></span><span id="status-text">Idle</span></div>
+    </header>
+
+    <section class="toolbar">
+      <div class="card compose">
+        <input id="topic" type="text" value="World Models" placeholder="Enter a survey topic" />
+        <div class="row">
+          <button class="btn" id="run-survey">Run survey</button>
+          <button class="btn secondary" id="run-plan">Run plan</button>
+          <button class="btn secondary" id="refresh-runs">Refresh runs</button>
+        </div>
+        <div class="toggles">
+          <label class="toggle"><input id="toggle-mock" type="checkbox" checked /> Mock fallback</label>
+          <label class="toggle"><input id="toggle-memory" type="checkbox" /> Memory</label>
+          <label class="toggle"><input id="toggle-review" type="checkbox" /> Review loop</label>
+          <label class="toggle"><input id="toggle-figure" type="checkbox" /> Figure</label>
+        </div>
+      </div>
+      <div class="card compose" style="min-width: 240px;">
+        <div class="row" style="justify-content: space-between;">
+          <span class="badge" id="run-count">0 runs</span>
+          <span class="badge" id="active-job">No active run</span>
+        </div>
+        <div class="note">Runs are stored locally under <code>outputs/</code>. Memory, when enabled, lives in <code>.harness/memory/</code>.</div>
+      </div>
+      <div class="card compose" style="min-width: 240px;">
+        <div class="row" style="justify-content: space-between;">
+          <span class="badge good">author-year</span>
+          <span class="badge">citation audit</span>
+        </div>
+        <div class="note">Click any run to inspect the rendered survey, artifact links, summary, and provenance files.</div>
+      </div>
+    </section>
+
+    <main>
+      <section class="card pane">
+        <div class="pane-head"><h2>Runs</h2><span id="runs-hint">history</span></div>
+        <div class="scroll" id="runs-list"><div class="placeholder">No runs yet.</div></div>
+      </section>
+
+      <section class="card preview">
+        <div class="preview-head">
+          <div>
+            <h3 id="paper-title">Survey preview</h3>
+            <div class="note" id="paper-subtitle">Select a run to inspect the manuscript.</div>
+          </div>
+          <div class="row">
+            <span class="badge" id="paper-status">idle</span>
+            <span class="badge" id="paper-word-count">0 words</span>
+          </div>
+        </div>
+        <div class="content" id="paper-content">
+          <div class="placeholder">The survey markdown will appear here after a run completes.</div>
+        </div>
+      </section>
+
+      <section class="card pane">
+        <div class="pane-head"><h2>Provenance</h2><span>artifacts / memory / audit</span></div>
+        <div class="scroll">
+          <div class="side-grid">
+            <div class="detail-card">
+              <h4>Run summary</h4>
+              <div class="kv" id="summary-grid">
+                <div>Topic</div><strong>—</strong>
+                <div>Status</div><strong>—</strong>
+                <div>Memory</div><strong>—</strong>
+                <div>Review</div><strong>—</strong>
+              </div>
+            </div>
+            <div class="detail-card">
+              <h4>Provenance trail</h4>
+              <div class="mini-list" id="provenance-list">
+                <div class="placeholder">Select a run to inspect its provenance.</div>
+              </div>
+            </div>
+            <div class="detail-card">
+              <h4>Evidence cards</h4>
+              <div class="mini-list" id="evidence-list">
+                <div class="placeholder">Evidence cards appear after a run completes.</div>
+              </div>
+            </div>
+            <div class="detail-card">
+              <h4>Citations</h4>
+              <div class="mini-list" id="citation-list">
+                <div class="placeholder">Citation records appear after a run completes.</div>
+              </div>
+            </div>
+            <div class="detail-card">
+              <h4>Memory scopes</h4>
+              <div class="mini-list" id="memory-list">
+                <div class="placeholder">Memory artifacts appear when memory is enabled.</div>
+              </div>
+            </div>
+            <div class="detail-card">
+              <h4>Audit trail</h4>
+              <div class="mini-list" id="audit-list">
+                <div class="placeholder">Audit findings appear after the section verifier runs.</div>
+              </div>
+            </div>
+            <div class="detail-card">
+              <h4>Artifacts</h4>
+              <div class="artifact-list" id="artifact-list">
+                <div class="placeholder">Artifacts appear after a run completes.</div>
+              </div>
+            </div>
+            <div class="detail-card">
+              <h4>Raw notes</h4>
+              <pre id="raw-notes" style="white-space: pre-wrap; margin: 0; color: var(--muted); font-family: inherit;">Select a run to inspect its JSON summary.</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const state = {
+      runs: [],
+      activeRunId: null,
+      polling: null,
+      selectedRun: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    async function api(path, options = {}) {
+      const response = await fetch(path, {
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        ...options,
+      });
+      if (!response.ok) {
+        const text = await response.text();
+        throw new Error(text || response.statusText);
+      }
+      const contentType = response.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        return response.json();
+      }
+      return response.text();
+    }
+
+    function setStatus(text, kind = 'warn') {
+      $('status-text').textContent = text;
+      const dot = $('status-dot');
+      dot.style.background = kind === 'good' ? 'var(--good)' : kind === 'bad' ? 'var(--bad)' : 'var(--warn)';
+      dot.style.boxShadow = kind === 'good'
+        ? '0 0 0 4px rgba(52, 211, 153, 0.10)'
+        : kind === 'bad'
+          ? '0 0 0 4px rgba(248, 113, 113, 0.10)'
+          : '0 0 0 4px rgba(251, 191, 36, 0.10)';
+    }
+
+    function renderMarkdown(markdown) {
+      const escape = (value) => value
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+
+      const lines = markdown.split(/\r?\n/);
+      let html = '';
+      let inUl = false;
+      let inOl = false;
+      const closeLists = () => {
+        if (inUl) { html += '</ul>'; inUl = false; }
+        if (inOl) { html += '</ol>'; inOl = false; }
+      };
+      for (const rawLine of lines) {
+        const line = rawLine.trimEnd();
+        if (!line.trim()) {
+          closeLists();
+          continue;
+        }
+        if (line.startsWith('### ')) {
+          closeLists();
+          html += `<h3>${escape(line.slice(4))}</h3>`;
+          continue;
+        }
+        if (line.startsWith('## ')) {
+          closeLists();
+          html += `<h2>${escape(line.slice(3))}</h2>`;
+          continue;
+        }
+        if (line.startsWith('# ')) {
+          closeLists();
+          html += `<h1>${escape(line.slice(2))}</h1>`;
+          continue;
+        }
+        if (/^\d+\.\s+/.test(line)) {
+          if (!inOl) { closeLists(); html += '<ol>'; inOl = true; }
+          html += `<li>${formatInline(line.replace(/^\d+\.\s+/, ''))}</li>`;
+          continue;
+        }
+        if (line.startsWith('- ')) {
+          if (!inUl) { closeLists(); html += '<ul>'; inUl = true; }
+          html += `<li>${formatInline(line.slice(2))}</li>`;
+          continue;
+        }
+        closeLists();
+        html += `<p>${formatInline(line)}</p>`;
+      }
+      closeLists();
+      return html || '<div class="placeholder">No markdown available.</div>';
+    }
+
+    function formatInline(text) {
+      const escape = (value) => value
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+      let out = escape(text);
+      out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, '<img alt="$1" src="$2" />');
+      out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
+      out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+      out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
+      return out;
+    }
+
+    function statusBadge(status) {
+      if (status === 'completed') return '<span class="badge good">completed</span>';
+      if (status === 'running' || status === 'queued') return '<span class="badge warn">' + status + '</span>';
+      if (status === 'failed') return '<span class="badge bad">failed</span>';
+      return `<span class="badge">${status || 'unknown'}</span>`;
+    }
+
+    function renderRuns() {
+      $('run-count').textContent = `${state.runs.length} run${state.runs.length === 1 ? '' : 's'}`;
+      $('runs-hint').textContent = state.activeRunId ? `active: ${state.activeRunId}` : 'history';
+      if (!state.runs.length) {
+        $('runs-list').innerHTML = '<div class="placeholder">No runs yet.</div>';
+        return;
+      }
+      $('runs-list').innerHTML = state.runs.map((run) => `
+        <div class="run-item ${run.job_id === state.selectedRun ? 'active' : ''}" data-run-id="${run.job_id}">
+          <div class="run-title">${escapeHtml(run.topic || run.job_id)}</div>
+          <div class="run-meta">
+            <span>${run.job_id}</span>
+            ${statusBadge(run.status)}
+          </div>
+          <div class="run-meta" style="margin-top: 8px;">${run.output_dir ? escapeHtml(run.output_dir) : 'pending output directory'}</div>
+        </div>
+      `).join('');
+      document.querySelectorAll('.run-item').forEach((item) => {
+        item.addEventListener('click', () => selectRun(item.dataset.runId));
+      });
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+    }
+
+    async function refreshRuns() {
+      const data = await api('/api/runs');
+      state.runs = data.runs || [];
+      renderRuns();
+      if (state.selectedRun) {
+        const current = state.runs.find((run) => run.job_id === state.selectedRun);
+        if (current) {
+          renderRun(current);
+        }
+      }
+    }
+
+    async function selectRun(jobId) {
+      state.selectedRun = jobId;
+      renderRuns();
+      const data = await api(`/api/runs/${encodeURIComponent(jobId)}`);
+      renderRun(data.run);
+    }
+
+    function renderRun(run) {
+      const title = run.topic || run.job_id;
+      $('paper-title').textContent = title;
+      $('paper-subtitle').textContent = run.output_dir ? run.output_dir : `Run ${run.job_id}`;
+      $('paper-status').textContent = run.status || 'unknown';
+      $('paper-word-count').textContent = `${run.summary?.word_count || 0} words`;
+      $('paper-content').innerHTML = run.summary?.markdown ? renderMarkdown(run.summary.markdown) : '<div class="placeholder">Survey markdown is available once the run completes.</div>';
+      $('summary-grid').innerHTML = `
+        <div>Topic</div><strong>${escapeHtml(run.topic || '—')}</strong>
+        <div>Status</div><strong>${escapeHtml(run.status || '—')}</strong>
+        <div>Memory</div><strong>${run.options?.memory ? 'on' : 'off'}</strong>
+        <div>Review</div><strong>${run.options?.review ? 'on' : 'off'}</strong>
+        <div>Output</div><strong>${escapeHtml(run.output_dir || 'pending')}</strong>
+        <div>Pipeline ID</div><strong>${escapeHtml(run.pipeline_run_id || 'pending')}</strong>
+      `;
+      $('raw-notes').textContent = JSON.stringify(run, null, 2);
+      $('provenance-list').innerHTML = '<div class="placeholder">Loading provenance…</div>';
+      $('evidence-list').innerHTML = '<div class="placeholder">Loading evidence cards…</div>';
+      $('citation-list').innerHTML = '<div class="placeholder">Loading citations…</div>';
+      $('memory-list').innerHTML = '<div class="placeholder">Loading memory…</div>';
+      $('audit-list').innerHTML = '<div class="placeholder">Loading audit trail…</div>';
+      if (run.output_dir) {
+        void loadArtifacts(run.job_id);
+        void loadRunProvenance(run.job_id);
+      } else {
+        $('artifact-list').innerHTML = '<div class="placeholder">Artifacts appear after the run completes.</div>';
+      }
+      setStatus(run.status || 'idle', run.status === 'completed' ? 'good' : run.status === 'failed' ? 'bad' : 'warn');
+    }
+
+    async function loadArtifacts(jobId) {
+      const data = await api(`/api/runs/${encodeURIComponent(jobId)}/artifacts`);
+      const names = data.artifacts || [];
+      if (!names.length) {
+        $('artifact-list').innerHTML = '<div class="placeholder">No artifacts found.</div>';
+        return;
+      }
+      $('artifact-list').innerHTML = names.map((name) => `
+        <a class="artifact-item" href="/api/runs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(name)}" target="_blank" rel="noreferrer">${escapeHtml(name)}</a>
+      `).join('');
+    }
+
+    async function loadRunProvenance(jobId) {
+      const [runManifest, evidenceCards, citationRecords, memorySummary, memoryContext, auditFindings, sectionPlans, sectionDrafts, citationMap, evidenceMemory, paperMemory, conceptMemory, sectionMemory] = await Promise.all([
+        loadArtifactJson(jobId, 'run_manifest.json'),
+        loadArtifactJson(jobId, 'evidence_cards.json'),
+        loadArtifactJson(jobId, 'references.json'),
+        loadArtifactJson(jobId, 'memory_summary.json'),
+        loadArtifactJson(jobId, 'memory_context.json'),
+        loadArtifactJson(jobId, 'audit_findings.json'),
+        loadArtifactJson(jobId, 'section_plans.json'),
+        loadArtifactJson(jobId, 'section_drafts.json'),
+        loadArtifactJson(jobId, 'citation-map.json'),
+        loadArtifactJson(jobId, 'evidence_memory.json'),
+        loadArtifactJson(jobId, 'paper_memory.json'),
+        loadArtifactJson(jobId, 'concept_memory.json'),
+        loadArtifactJson(jobId, 'section_memory.json'),
+      ]);
+
+      const provenanceItems = [];
+      if (runManifest) {
+        provenanceItems.push({
+          title: runManifest.run_id || jobId,
+          lines: [
+            `Model: ${runManifest.model || 'unknown'}`,
+            `Created: ${runManifest.created_at || 'unknown'}`,
+            `Memory: ${runManifest.memory_enabled ? 'on' : 'off'} · Review: ${runManifest.review_enabled ? 'on' : 'off'}`,
+          ],
+        });
+        if (runManifest.plan?.outline?.length) {
+          provenanceItems.push({ title: 'Plan outline', lines: runManifest.plan.outline.slice(0, 4) });
+        }
+        if (runManifest.plan?.search_queries?.length) {
+          provenanceItems.push({ title: 'Search queries', lines: runManifest.plan.search_queries.slice(0, 4) });
+        }
+      }
+      if (sectionPlans?.length) {
+        provenanceItems.push({ title: 'Section plan', lines: sectionPlans.slice(0, 4).map((section) => `${section.section_id}: ${section.title}`) });
+      }
+      if (sectionDrafts?.length) {
+        provenanceItems.push({ title: 'Section drafts', lines: sectionDrafts.slice(0, 4).map((draft) => `${draft.section_id}: ${draft.title}`) });
+      }
+      $('provenance-list').innerHTML = renderMiniList(provenanceItems, 'No provenance available.');
+
+      const evidenceItems = Array.isArray(evidenceCards) ? evidenceCards.slice(0, 6).map((card) => ({
+        title: card.title || card.evidence_id,
+        lines: [
+          `${card.evidence_id} · ${card.source_id || 'source'}`,
+          card.quote ? truncate(card.quote, 120) : '',
+        ].filter(Boolean),
+      })) : [];
+      $('evidence-list').innerHTML = renderMiniList(evidenceItems, 'No evidence cards found.');
+
+      const citationItems = Array.isArray(citationRecords) ? citationRecords.slice(0, 6).map((record) => ({
+        title: record.display_name || record.citation_key,
+        lines: [
+          `${record.citation_key || 'citation'} · ${record.evidence_ids?.length || 0} evidence ids`,
+          record.doi ? `DOI: ${record.doi}` : (record.url ? `URL: ${record.url}` : ''),
+        ].filter(Boolean),
+      })) : [];
+      $('citation-list').innerHTML = renderMiniList(citationItems, 'No citation records found.');
+
+      const memoryItems = [];
+      if (memorySummary) {
+        memoryItems.push({
+          title: 'Summary',
+          lines: [
+            `Stored records: ${memorySummary.stored_count ?? 0}`,
+            `Run: ${memorySummary.run_id || jobId}`,
+          ],
+        });
+      }
+      if (Array.isArray(memoryContext) && memoryContext.length) {
+        memoryItems.push({
+          title: 'Context hits',
+          lines: memoryContext.slice(0, 4).map((hit) => `${hit.metadata?.kind || 'run'} · ${hit.metadata?.topic || hit.record_id}`),
+        });
+      }
+      if (evidenceMemory || paperMemory || conceptMemory || sectionMemory) {
+        memoryItems.push({
+          title: 'Scopes',
+          lines: [
+            evidenceMemory ? `Evidence: ${evidenceMemory.record_id || 'ok'}` : 'Evidence: missing',
+            paperMemory ? `Paper: ${paperMemory.record_id || 'ok'}` : 'Paper: missing',
+            conceptMemory ? `Concept: ${conceptMemory.record_id || 'ok'}` : 'Concept: missing',
+            sectionMemory ? `Section: ${sectionMemory.record_id || 'ok'}` : 'Section: missing',
+          ],
+        });
+      }
+      if (memorySummary?.stored_records?.length) {
+        memoryItems.push({
+          title: 'Stored records',
+          lines: memorySummary.stored_records.slice(0, 4).map((record) => record.record_id || record.content_hash || 'record'),
+        });
+      }
+      if (memorySummary?.snapshot?.records?.length) {
+        memoryItems.push({
+          title: 'Snapshot',
+          lines: [`Records: ${memorySummary.snapshot.records.length}`, `Model: ${memorySummary.snapshot.model_id || 'unknown'}`],
+        });
+      }
+      $('memory-list').innerHTML = renderMiniList(memoryItems, 'Memory artifacts appear when memory is enabled.');
+
+      const auditItems = Array.isArray(auditFindings) ? auditFindings.slice(0, 6).map((finding) => ({
+        title: `${(finding.severity || 'info').toUpperCase()} · ${finding.verdict || 'unknown'}`,
+        lines: [
+          finding.reference_key ? `Ref: ${finding.reference_key}` : '',
+          finding.reason || '',
+        ].filter(Boolean),
+      })) : [];
+      $('audit-list').innerHTML = renderMiniList(auditItems, 'No audit findings found.');
+
+      const notes = {
+        run_id: runManifest?.run_id || jobId,
+        evidence_count: Array.isArray(evidenceCards) ? evidenceCards.length : 0,
+        citation_count: Array.isArray(citationRecords) ? citationRecords.length : 0,
+        citation_map_count: Array.isArray(citationMap) ? citationMap.length : 0,
+        memory_hits: Array.isArray(memoryContext) ? memoryContext.length : 0,
+        audit_count: Array.isArray(auditFindings) ? auditFindings.length : 0,
+      };
+      $('raw-notes').textContent = JSON.stringify(notes, null, 2);
+    }
+
+    async function loadArtifactJson(jobId, name) {
+      try {
+        return await api(`/api/runs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(name)}`);
+      } catch (error) {
+        return null;
+      }
+    }
+
+    function renderMiniList(items, emptyText) {
+      if (!items || !items.length) {
+        return `<div class="placeholder">${escapeHtml(emptyText)}</div>`;
+      }
+      return items.map((item) => `
+        <div class="mini-item ${item.clickable ? 'clickable' : ''}">
+          <div class="mini-title">${escapeHtml(item.title || 'Item')}</div>
+          ${item.lines && item.lines.length ? `<div class="mini-meta">${item.lines.map((line) => escapeHtml(line)).join('<br>')}</div>` : ''}
+        </div>
+      `).join('');
+    }
+
+    function truncate(value, limit = 120) {
+      const text = String(value || '').replace(/\s+/g, ' ').trim();
+      if (text.length <= limit) {
+        return text;
+      }
+      return `${text.slice(0, limit - 1).trimEnd()}…`;
+    }
+
+    async function runSurvey() {
+      const payload = {
+        topic: $('topic').value.trim() || 'World Models',
+        mock: $('toggle-mock').checked,
+        memory: $('toggle-memory').checked,
+        review: $('toggle-review').checked,
+        figure: $('toggle-figure').checked,
+      };
+      setStatus('starting…');
+      const response = await api('/api/survey', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      state.activeRunId = response.job_id;
+      $('active-job').textContent = response.job_id;
+      $('paper-content').innerHTML = '<div class="placeholder">Run started. Polling for completion…</div>';
+      await refreshRuns();
+      await pollRun(response.job_id);
+    }
+
+    async function runPlan() {
+      const payload = {
+        topic: $('topic').value.trim() || 'World Models',
+        mock: $('toggle-mock').checked,
+        memory: $('toggle-memory').checked,
+        review: $('toggle-review').checked,
+      };
+      setStatus('planning…');
+      const response = await api('/api/plan', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      $('paper-title').textContent = response.plan?.topic || payload.topic;
+      $('paper-subtitle').textContent = 'Plan generated locally';
+      $('paper-content').innerHTML = `<pre style="white-space: pre-wrap; margin: 0;">${escapeHtml(JSON.stringify(response.plan, null, 2))}</pre>`;
+      $('raw-notes').textContent = JSON.stringify(response.plan, null, 2);
+      setStatus('plan ready', 'good');
+      await refreshRuns();
+    }
+
+    async function pollRun(jobId) {
+      if (state.polling) {
+        clearInterval(state.polling);
+      }
+      state.polling = setInterval(async () => {
+        try {
+          const data = await api(`/api/runs/${encodeURIComponent(jobId)}`);
+          renderRun(data.run);
+          if (data.run.status === 'completed' || data.run.status === 'failed') {
+            clearInterval(state.polling);
+            state.polling = null;
+            await refreshRuns();
+            if (data.run.status === 'completed') {
+              setStatus('run completed', 'good');
+            } else {
+              setStatus('run failed', 'bad');
+            }
+          }
+        } catch (error) {
+          console.error(error);
+          clearInterval(state.polling);
+          state.polling = null;
+          setStatus('polling failed', 'bad');
+        }
+      }, 1500);
+    }
+
+    $('run-survey').addEventListener('click', () => runSurvey().catch((error) => {
+      console.error(error);
+      setStatus(error.message, 'bad');
+    }));
+    $('run-plan').addEventListener('click', () => runPlan().catch((error) => {
+      console.error(error);
+      setStatus(error.message, 'bad');
+    }));
+    $('refresh-runs').addEventListener('click', () => refreshRuns().catch((error) => {
+      console.error(error);
+      setStatus(error.message, 'bad');
+    }));
+
+    refreshRuns().catch((error) => {
+      console.error(error);
+      setStatus(error.message, 'bad');
+    });
+  </script>
+</body>
+</html>

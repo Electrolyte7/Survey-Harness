@@ -41,7 +41,7 @@ def make_settings(**overrides: Any) -> Settings:
         "intern_api_key": "unit-test-key",
         "intern_model": "intern-s2-preview",
         "intern_timeout": 60,
-        "intern_thinking_mode": True,
+        "intern_thinking_mode": False,
         "intern_max_retries": 1,
         "output_dir": Path("outputs"),
         "log_dir": Path("logs"),
@@ -77,8 +77,39 @@ def test_complete_sends_official_model_messages_and_thinking_mode() -> None:
     assert call["url"] == "https://chat.intern-ai.org.cn/api/v1/chat/completions"
     assert call["headers"]["Authorization"] == "Bearer unit-test-key"
     assert call["json"]["model"] == "intern-s2-preview"
-    assert call["json"]["thinking_mode"] is True
+    assert call["json"]["thinking_mode"] is False
     assert call["json"]["messages"] == [{"role": "user", "content": "hi"}]
+
+
+def test_complete_round_robins_multiple_api_keys() -> None:
+    session = FakeSession(
+        FakeResponse(
+            200,
+            {
+                "model": "intern-s2-preview",
+                "choices": [
+                    {
+                        "message": {"role": "assistant", "content": "ok"},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+    )
+    client = InternS2Client(
+        settings=make_settings(intern_api_key="key-a", intern_api_keys=["key-a", "key-b", "key-c"]),
+        session=session,
+    )
+
+    for _ in range(4):
+        client.complete(messages=[{"role": "user", "content": "hi"}])
+
+    assert [call["headers"]["Authorization"] for call in session.calls] == [
+        "Bearer key-a",
+        "Bearer key-b",
+        "Bearer key-c",
+        "Bearer key-a",
+    ]
 
 
 def test_complete_rejects_streaming_with_tools_before_network_call() -> None:

@@ -1,8 +1,6 @@
 # Survey Harness
 
-Agentic harness for academic survey workflows. The current codebase keeps the
-original plan-stage pipeline and adds an Intern-S2 backend adapter, a small
-tool-calling agent loop, and MinerU/Sciverse skill adapters.
+Agentic harness for academic survey workflows. The current codebase runs a lightweight local survey pipeline with structured retrieval, evidence cards, section drafts, citation auditing, and optional research-figure generation.
 
 ## Setup
 
@@ -14,7 +12,9 @@ conda activate survey-harness
 ## Install
 
 ```bash
-pip install -r requirements.txt
+pip install -e .
+# or, if you prefer pinned requirements:
+# pip install -r requirements.txt
 ```
 
 ## Configure API
@@ -23,11 +23,16 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Edit `.env` and fill in:
+Edit `.env` and fill in the services you want to use:
 
 - `INTERN_S2_API_KEY` or the backward-compatible `INTERN_API_KEY`
-- `MINERU_API_KEY` for MinerU precise API. The default lightweight Agent API can run without a token.
 - `SCIVERSE_API_TOKEN`
+- `SCIVERSE_TIMEOUT_SECONDS` if you want to tune live retrieval latency
+- `MINERU_API_KEY` if you want MinerU enrichment
+- arXiv does not require a key; tune `ARXIV_REQUEST_DELAY_SECONDS` only if needed
+- `OPENAI_IMAGE_API_KEY` if you want optional research-figure generation with `gpt-image-2`
+- `ENABLE_MEMORY=true` plus `MEMORY_DIR` / `MEMORY_TOP_K` if you want local semantic memory across runs
+- `ENABLE_REVIEW_LOOP=true` plus `SURVEY_REFINE_ROUNDS` if you want the bounded writer/critic/verifier refinement loop
 
 Do not commit `.env`. It is ignored by `.gitignore`.
 
@@ -39,56 +44,81 @@ INTERN_S2_MODEL=intern-s2-preview
 INTERN_S2_THINKING_MODE=true
 ```
 
-## Run Mock Tests
+The image skill uses an OpenAI-compatible Responses API endpoint. In this repo the default gateway/base URL is the proxy-friendly `https://agiapi.cloud`, and you can override it with `OPENAI_IMAGE_API_BASE_URL` if needed.
+
+## Run the harness
+
+Mocked survey run with memory and review enabled:
+
+```bash
+python run_pipeline.py --topic "World Models" --stage survey --mock --memory --review
+```
+
+Optional figure generation:
+
+```bash
+python run_pipeline.py --topic "World Models" --stage survey --mock --figure
+```
+
+Local server + browser UI:
+
+```bash
+survey-harness-server --port 8000
+```
+
+Then open http://127.0.0.1:8000 in a browser.
+
+Real API smoke mode:
+
+```bash
+python run_pipeline.py --topic "World Models" --stage survey --require-real-api
+```
+
+Plan-only run:
 
 ```bash
 python run_pipeline.py --topic "World Models" --stage plan --mock
-python run_pipeline.py --topic "Large Language Model Unlearning" --stage plan --mock
 ```
 
-## Run Existing Plan Pipeline
+## Output format
 
-```bash
-# Uses MockLLM automatically if no Intern key is configured.
-python run_pipeline.py --topic "World Models" --stage plan
-```
+The survey markdown is rendered in a literature-review style structure:
 
-## Intern-S2 Backend
+- Abstract
+- Keywords
+- 1. Introduction
+- 2. Survey Methodology
+- 3. Taxonomy of Approaches
+- 4. Comparative Analysis
+- 5. Challenges and Future Directions
+- 6. Conclusion
+- References
+- Evidence appendix
+- Audit summary
 
-`src/harness/llm/intern_s2.py` exposes:
+The draft is still evidence-backed: each section paragraph carries explicit evidence IDs, and the run keeps intermediate JSON artifacts on disk for inspection.
 
-- `chat(prompt: str) -> str` for compatibility with `PlannerAgent`
-- `complete(messages, tools=None, ...) -> LLMResponse` for multi-round chat and tool calls
+## Skills and tools
 
-The adapter supports:
+`src/harness/skills/manager.py` provides stage-aware tool registration and a skill manifest. The default bundle includes:
 
-- official `/api/v1/chat/completions` endpoint normalization
-- `thinking_mode`
-- OpenAI-compatible `tools`
-- tool call parsing
-- structured exceptions for config, request, auth, rate limit, timeout, API, and malformed response errors
+- Sciverse retrieval tools
+- arXiv retrieval tools for recent preprints and PDF download
+- MinerU parsing tools
+- lightweight survey review helpers for query planning, evidence compaction, citation registry, extraction, screening, and gap synthesis
+- `generate_research_figure` for optional publication-style figures
 
-## Agent Loop And Skills
+Use Sciverse for structured literature retrieval, then supplement with arXiv when fresh preprints or PDF-level evidence are needed. `arxiv_download_pdf` writes a local PDF artifact and returns a `mineru_parse_file` hint so MinerU can parse full text.
 
-`src/harness/agent_loop.py` provides a minimal loop:
+Survey helper tools are deliberately small and stage-tagged, so the agent can load only the planning, retrieval, extraction, screening, synthesis, or export tools relevant to the current step.
 
-1. Send messages plus active tool schemas to Intern-S2.
-2. Execute returned `tool_calls` through `SkillManager`.
-3. Append `role: "tool"` results with matching `tool_call_id`.
-4. Continue until the model returns a final answer.
+The figure skill is opt-in via `ENABLE_RESEARCH_FIGURES=false` or the CLI `--figure` flag.
 
-Current skill adapters:
+## Mock fallback vs live smoke
 
-- MinerU: `mineru_parse_url`, `mineru_parse_file`, `mineru_get_result`
-- Sciverse: `sciverse_list_catalog`, `sciverse_search_papers`, `sciverse_semantic_search`, `sciverse_read_content`, `sciverse_get_resource`
+Normal local runs remain mock-friendly. If the harness cannot reach a live service, it may fall back to mock behavior by default.
 
-Build the default tool manager with:
-
-```python
-from src.harness.skills.registry import build_default_skill_manager
-
-manager = build_default_skill_manager()
-```
+For real API smoke runs, pass `--require-real-api` or set `ALLOW_MOCK_FALLBACK=false`. That disables mock fallback, so the run will fail fast if Intern-S2 or Sciverse is missing instead of silently switching to mock output.
 
 ## Verification
 
@@ -98,22 +128,20 @@ Run unit and mocked integration tests:
 python -m pytest tests -q
 ```
 
-Expected current result:
-
-```text
-14 passed
-```
-
-Live smoke checks verified during development:
-
-- Intern-S2 minimal chat
-- Intern-S2 + `AgentLoop` dummy tool call
-- Intern-S2 + Sciverse `sciverse_semantic_search`
-- Intern-S2 + MinerU `mineru_parse_url`
-
 ## Outputs
 
-- `outputs/plan.json`
-- `logs/run.log`
+A survey run writes a dedicated run directory under `outputs/` containing:
+
+- `references.json`
+- `references.bib`
+- `references.csl.json`
+- `citation-map.json`
+- `citation-resolver.json`
+- `memory_context.json`
+- `memory_snapshot.json`
+- `memory_summary.json`
+- `plan_memory_context.json`
+- `review_transcript.json`
+- optional `figures/` assets when `--figure` is enabled
 
 `outputs/` and `logs/` are runtime artifacts and should not be committed for new changes.

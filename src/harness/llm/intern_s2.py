@@ -67,7 +67,9 @@ class InternS2Client:
             raise InternS2ConfigError("INTERN_API_KEY or INTERN_S2_API_KEY is required.")
         self.settings = settings
         self.api_url = settings.intern_api_url
-        self.api_key = settings.intern_api_key
+        self.api_keys = settings.intern_api_keys or [settings.intern_api_key]
+        self._api_key_index = 0
+        self.api_key = self.api_keys[0]
         self.model = settings.intern_model
         self.timeout = settings.intern_timeout
         self.session = session or requests.Session()
@@ -128,8 +130,9 @@ class InternS2Client:
         reraise=True,
     )
     def _post_json(self, payload: dict[str, Any]) -> dict[str, Any]:
+        api_key = self._next_api_key()
         headers = {
-            "Authorization": f"Bearer {self.api_key}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
         try:
@@ -160,6 +163,12 @@ class InternS2Client:
         if not isinstance(data, dict):
             raise InternS2MalformedResponseError(f"Intern-S2 API returned non-object JSON: {data!r}")
         return data
+
+    def _next_api_key(self) -> str:
+        api_key = self.api_keys[self._api_key_index % len(self.api_keys)]
+        self._api_key_index += 1
+        self.api_key = api_key
+        return api_key
 
     def _normalize_response(self, data: dict[str, Any]) -> LLMResponse:
         choices = data.get("choices")

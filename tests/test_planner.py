@@ -8,6 +8,14 @@ VALID = (
     '{"topic": "T", "normalized_topic": "T", '
     '"search_queries": [], "outline": [], "writing_constraints": []}'
 )
+EXPECTED_OUTLINE = [
+    "Introduction",
+    "Survey Methodology",
+    "Taxonomy of Approaches",
+    "Comparative Analysis",
+    "Challenges and Future Directions",
+    "Conclusion",
+]
 
 
 def test_happy_path_with_mock():
@@ -15,6 +23,7 @@ def test_happy_path_with_mock():
     assert isinstance(plan, PlanOutput)
     assert plan.topic == "World Models"
     assert plan.search_queries  # mock provides queries
+    assert plan.outline == EXPECTED_OUTLINE
 
 
 def test_fenced_and_prose_output_is_parsed():
@@ -35,8 +44,8 @@ def test_fallback_on_broken_output():
     plan = PlannerAgent(BrokenLLM()).plan("Diffusion Models")
     assert isinstance(plan, PlanOutput)
     assert plan.topic == "Diffusion Models"  # topic preserved
-    assert plan.outline  # fallback still has content
-    assert any("fallback" in c.lower() for c in plan.writing_constraints)
+    assert plan.outline == EXPECTED_OUTLINE
+    assert any("literature-review" in c.lower() or "literature review" in c.lower() for c in plan.writing_constraints)
 
 
 def test_topic_injected_when_missing():
@@ -58,7 +67,19 @@ def test_missing_list_fields_use_defaults():
     assert plan.outline == []
 
 
-def test_retry_then_success():
+def test_memory_context_is_injected_into_prompt():
+    class CapturingLLM:
+        def __init__(self):
+            self.prompts = []
+
+        def chat(self, prompt):
+            self.prompts.append(prompt)
+            return VALID
+
+    llm = CapturingLLM()
+    PlannerAgent(llm).plan("T", extra_context="Relevant prior runs and memory:\n- plan: survey notes")
+
+    assert any("Relevant prior runs and memory" in prompt for prompt in llm.prompts)
     class FlakyLLM:
         def __init__(self):
             self.calls = 0

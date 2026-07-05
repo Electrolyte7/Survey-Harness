@@ -53,6 +53,7 @@ def test_agent_loop_executes_tool_and_sends_tool_result_back() -> None:
                 "required": ["text"],
             },
             handler=lambda args: {"echo": args["text"]},
+            stage_tags=("survey",),
         )
     )
     llm = ScriptedLLM()

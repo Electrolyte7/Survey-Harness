@@ -7,7 +7,7 @@ import re
 from ..schemas import PlanOutput
 
 
-def extract_json(text) -> dict:
+def extract_json(text: str) -> dict:
     """Best-effort extraction of a JSON object from a raw LLM reply.
 
     Handles plain JSON, ```json fenced blocks, JSON embedded in prose, and
@@ -43,7 +43,7 @@ class PlannerAgent:
         self.llm = llm
         self.logger = logger or logging.getLogger(__name__)
 
-    def plan(self, topic: str, max_retries: int = 1) -> PlanOutput:
+    def plan(self, topic: str, max_retries: int = 1, extra_context: str | None = None) -> PlanOutput:
         """Return a PlanOutput for ``topic``.
 
         Robust to messy model output: unwraps markdown fences / surrounding
@@ -55,7 +55,7 @@ class PlannerAgent:
 
         last_error: Exception | None = None
         for attempt in range(max_retries + 1):
-            prompt = self._build_prompt(topic=topic, retry=attempt > 0)
+            prompt = self._build_prompt(topic=topic, retry=attempt > 0, extra_context=extra_context)
             try:
                 raw_output = self.llm.chat(prompt)
                 data = extract_json(raw_output)
@@ -88,17 +88,19 @@ class PlannerAgent:
             search_queries=[
                 f"{normalized} survey",
                 f"{normalized} methods",
-                f"{normalized} benchmarks",
-                f"{normalized} future directions",
+                f"{normalized} taxonomy",
+                f"{normalized} challenges",
             ],
             outline=[
                 "Introduction",
-                "Background and Problem Definition",
-                "Representative Methods",
-                "Evaluation and Benchmarks",
+                "Survey Methodology",
+                "Taxonomy of Approaches",
+                "Comparative Analysis",
                 "Challenges and Future Directions",
+                "Conclusion",
             ],
             writing_constraints=[
+                "Write in a formal literature-review style with clear section boundaries.",
                 "Do not invent citations.",
                 "Every factual claim must be supported by evidence in later stages.",
                 "Keep terminology consistent across sections.",
@@ -107,17 +109,21 @@ class PlannerAgent:
         )
 
     @staticmethod
-    def _build_prompt(topic: str, retry: bool = False) -> str:
+    def _build_prompt(topic: str, retry: bool = False, extra_context: str | None = None) -> str:
         retry_note = ""
         if retry:
             retry_note = (
                 "\nYour previous reply could not be parsed as JSON. "
                 "Reply with the JSON object ONLY — no markdown code fences, no prose.\n"
             )
+        context_block = ""
+        if extra_context:
+            context_block = f"\nRelevant prior runs and memory:\n{extra_context.strip()}\n"
         return f"""You are an academic survey planning agent.
 The user can provide any academic topic.
-At this stage you only generate a literature survey plan.
+At this stage you only generate the body outline for a literature review.
 Do not invent papers, authors, years, or DOIs.
+Do not include abstract, keywords, references, or appendix sections in the outline.
 
 Output a single JSON object ONLY. Do NOT wrap it in markdown code fences. Do NOT add any text before or after the JSON.
 The JSON fields must be exactly:
@@ -126,6 +132,6 @@ normalized_topic
 search_queries
 outline
 writing_constraints
-{retry_note}
+{context_block}{retry_note}
 TOPIC: {topic}
 """

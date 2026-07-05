@@ -14,6 +14,10 @@ class ToolSpec:
     description: str
     parameters: dict[str, Any]
     handler: ToolHandler
+    group: str = "core"
+    version: str = "0.1.0"
+    stage_tags: tuple[str, ...] = ()
+    enabled: bool = True
 
     def to_openai_tool(self) -> dict[str, Any]:
         return {
@@ -24,4 +28,3 @@ class ToolSpec:
                 "parameters": self.parameters,
             },
         }
-
