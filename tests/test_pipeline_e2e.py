@@ -42,6 +42,26 @@ def test_run_discover_caps_planner_query_fanout(tmp_path, monkeypatch) -> None:
     assert seen["queries"] == ["q1", "q2", "q3"]
 
 
+def test_run_discover_backfills_when_relevance_keeps_too_few(tmp_path, monkeypatch) -> None:
+    pipeline = _offline_pipeline(tmp_path, monkeypatch)
+    object.__setattr__(pipeline.settings, "discover_max_papers", 6)
+
+    class SparseRelevance:
+        def __init__(self, llm, logger):
+            pass
+
+        def filter(self, topic, papers, max_keep, budget=None):
+            return papers[:1]
+
+    import src.harness.pipeline as pipeline_mod
+
+    monkeypatch.setattr(pipeline_mod, "RelevanceAgent", SparseRelevance)
+    plan = PlanOutput(topic="World Models", search_queries=["world models"], outline=["Intro"])
+    discovery = pipeline.run_discover("World Models", plan=plan)
+
+    assert len(discovery.papers) == 6
+
+
 def test_run_all_offline_produces_report_and_artifacts(tmp_path, monkeypatch) -> None:
     pipeline = _offline_pipeline(tmp_path, monkeypatch)
     paths = pipeline.run_all("World Models", inject_false_claim=True)

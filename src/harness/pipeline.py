@@ -178,6 +178,13 @@ class HarnessPipeline:
         relevant = RelevanceAgent(llm=self.llm, logger=self.logger).filter(
             topic_str, pool, max_keep=len(pool), budget=self._block_budget()
         )
+        if len(relevant) < min(target, len(pool)):
+            before = len(relevant)
+            relevant = _backfill_papers(relevant, pool, min(target, len(pool)))
+            self.logger.warning(
+                "Relevance kept only %d/%d candidates; backfilled to %d for survey coverage.",
+                before, len(pool), len(relevant),
+            )
 
         # 3. Quality signal: real citation counts (live sources only; fail-open).
         if not self._use_fixture_source:
@@ -506,3 +513,17 @@ def _bounded_queries(queries: list[str], topic: str, limit: int) -> list[str]:
         if len(bounded) >= max(1, limit):
             break
     return bounded or [topic]
+
+
+def _backfill_papers(selected: list, pool: list, target: int) -> list:
+    seen = {getattr(paper, "paper_id", id(paper)) for paper in selected}
+    result = list(selected)
+    for paper in pool:
+        if len(result) >= target:
+            break
+        key = getattr(paper, "paper_id", id(paper))
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(paper)
+    return result
