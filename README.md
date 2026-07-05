@@ -25,6 +25,20 @@ open outputs/report.html   # or xdg-open on Linux
 `--inject-false-claim` plants a deliberately unsupported sentence so you can see
 the citation verifier catch it in the report's Verification panel.
 
+## Interactive web UI
+
+```bash
+python webapp.py            # serves http://127.0.0.1:8000/ and opens the browser
+```
+
+A single-page UI (stdlib HTTP, no extra deps) to enter a **topic**, pick the
+**source** (Sciverse / arXiv / both) and **model** (default Intern-S2 Preview),
+and watch the run progress stage-by-stage (a live timeline with per-stage
+detail + elapsed time) before the finished report is embedded inline. Tick
+**Offline demo** for an instant, no-keys run on the bundled papers. Styling is
+unified with the report (the "Academic" theme). Each run writes to its own
+`outputs/web/<run_id>/`.
+
 ## Evidence-grounded survey pipeline
 
 Seven stages; each reads the previous stage's JSON from `outputs/` and writes its
