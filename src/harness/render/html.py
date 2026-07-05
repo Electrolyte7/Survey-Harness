@@ -142,6 +142,7 @@ def render_html(
     cite_no = {e.evidence_id: i + 1 for i, e in enumerate(evidences)}
     verdict_by_claim = {v.claim_id: v for v in verified.verdicts}
     labels_by_paper = {lab.paper_id: lab for lab in taxonomy.labels}
+    ref_by_id = {p.paper_id: p for p in discovery.papers}
     flagged_list = flagged_claims(verified)
 
     # JS evidence payload
@@ -220,15 +221,21 @@ def render_html(
             p.append(_render_tax_node(root, cite_no))
         p.append("</ul>")
 
-    # Comparison table
+    # Comparison table (Year + Citations columns surface the recency/quality signals)
     if cards.cards:
-        p.append("<h2>Papers</h2><table><thead><tr><th>Title</th><th>Year</th><th>Venue</th><th>Categories</th></tr></thead><tbody>")
+        p.append(
+            "<h2>Papers</h2><table><thead><tr><th>Title</th><th>Year</th><th>Source</th>"
+            "<th>Citations</th><th>Venue</th><th>Categories</th></tr></thead><tbody>"
+        )
         for c in cards.cards:
             lab = labels_by_paper.get(c.paper_id)
             cats = ", ".join(lab.function) if lab and lab.function else ""
+            ref = ref_by_id.get(c.paper_id)
+            src = _esc(ref.source) if ref else ""
+            cites = str(ref.citation_count) if ref and ref.citation_count is not None else "—"
             p.append(
-                f"<tr><td>{_esc(c.title)}</td><td>{_esc(c.year or '')}</td>"
-                f"<td>{_esc(c.venue)}</td><td>{_esc(cats)}</td></tr>"
+                f"<tr><td>{_esc(c.title)}</td><td>{_esc(c.year or '')}</td><td>{src}</td>"
+                f"<td>{cites}</td><td>{_esc(c.venue)}</td><td>{_esc(cats)}</td></tr>"
             )
         p.append("</tbody></table>")
 

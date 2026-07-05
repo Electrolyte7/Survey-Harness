@@ -30,6 +30,20 @@ class Settings:
     # across keys instead of serializing behind one key's rate limit.
     intern_api_keys: list[str] = field(default_factory=list)
     intern_max_concurrency: int = 1
+    # Discovery source: sciverse | arxiv | both.
+    survey_source: str = "both"
+    # Opt-in: parse arXiv PDFs via MinerU into full-text evidence (else abstract-only).
+    arxiv_fulltext_evidence: bool = False
+    # Semantic Scholar citation enrichment (quality signal).
+    semantic_scholar_api_base: str = "https://api.semanticscholar.org/graph/v1"
+    semantic_scholar_api_key: str | None = None
+    enable_citation_enrichment: bool = True
+    # Quality+recency ranking knobs.
+    rank_quality_weight: float = 0.5
+    rank_recency_weight: float = 0.5
+    rank_recency_halflife_years: float = 3.0
+    rank_quality_track_frac: float = 0.35
+    rank_recency_track_frac: float = 0.35
 
     @property
     def intern_api_url(self) -> str:
@@ -72,6 +86,17 @@ def load_settings() -> Settings:
         # keys without the request bursts that trip the per-key RPM limit.
         # Raise INTERN_S2_MAX_CONCURRENCY explicitly to opt back into concurrency.
         intern_max_concurrency=int(os.getenv("INTERN_S2_MAX_CONCURRENCY") or "1"),
+        survey_source=(os.getenv("SURVEY_SOURCE") or "both").strip().lower(),
+        arxiv_fulltext_evidence=_env_bool("ARXIV_FULLTEXT_EVIDENCE", default=False),
+        semantic_scholar_api_base=os.getenv("SEMANTIC_SCHOLAR_API_BASE")
+        or "https://api.semanticscholar.org/graph/v1",
+        semantic_scholar_api_key=os.getenv("SEMANTIC_SCHOLAR_API_KEY") or None,
+        enable_citation_enrichment=_env_bool("ENABLE_CITATION_ENRICHMENT", default=True),
+        rank_quality_weight=float(os.getenv("RANK_QUALITY_WEIGHT") or "0.5"),
+        rank_recency_weight=float(os.getenv("RANK_RECENCY_WEIGHT") or "0.5"),
+        rank_recency_halflife_years=float(os.getenv("RANK_RECENCY_HALFLIFE_YEARS") or "3"),
+        rank_quality_track_frac=float(os.getenv("RANK_QUALITY_TRACK_FRAC") or "0.35"),
+        rank_recency_track_frac=float(os.getenv("RANK_RECENCY_TRACK_FRAC") or "0.35"),
         output_dir=Path(os.getenv("OUTPUT_DIR", "outputs")),
         log_dir=Path(os.getenv("LOG_DIR", "logs")),
     )

@@ -8,8 +8,10 @@ self-contained interactive HTML report. The differentiator is anti-hallucination
 verbatim evidence snippet and unsupported/overclaimed sentences are caught and
 shown.
 
-Data comes from Sciverse (discovery + evidence chunks with provenance) and the
-Intern-S2 LLM; it runs fully offline on a bundled fixture when no keys are set.
+Data comes from Sciverse (discovery + evidence chunks with provenance) and arXiv
+(recent preprints), ranked by a quality + recency filter, with the Intern-S2
+LLM doing understanding/writing; it runs fully offline on a bundled fixture when
+no keys are set.
 
 ## Quick start (no keys needed)
 
@@ -31,7 +33,7 @@ own, so any stage runs standalone (`--stage <name>`) or chained (`--stage all`):
 | Stage | Output | What it does |
 | --- | --- | --- |
 | `plan` | `plan.json` | Search queries + outline + writing constraints |
-| `discover` | `discovery.json` | Deterministic Sciverse `search_papers` → `PaperRef[]` (dedup, rank) |
+| `discover` | `discovery.json` | Retrieve (Sciverse + arXiv) → dedup → relevance filter → citation enrichment → quality+recency rank → `PaperRef[]` |
 | `cards` | `evidence.jsonl` + `cards.json` | Deterministic evidence bank (verbatim snippets + provenance), then grounded `PaperCard`s |
 | `taxonomy` | `taxonomy.json` | Multi-label taxonomy + timeline over the cards |
 | `write` | `draft.json` | Per-section, sentence-level claims each carrying `citations` (no citation, no factual claim) |
@@ -50,6 +52,28 @@ own, so any stage runs standalone (`--stage <name>`) or chained (`--stage all`):
 Discovery and evidence retrieval are **deterministic** (the LLM never decides
 which papers are "important"), which is what gives citations reproducible
 provenance.
+
+### Paper sources & quality/recency ranking
+
+`discover` pulls from two sources, selectable with `--source {sciverse,arxiv,both}`
+(default `both`):
+- **Sciverse** — indexed metadata + full-text evidence chunks (`doc_id` → semantic search).
+- **arXiv** — recent preprints via the public Atom API (no key); evidence is the
+  abstract, or (opt-in `--arxiv-fulltext`) the PDF parsed by MinerU into
+  full-text chunks with char-offset provenance.
+A paper found in both is deduped by title, keeping the evidence-rich Sciverse copy.
+
+Candidates are then ranked to **balance quality and recency** (兼具质量与时效性):
+- **Quality** — real citation counts from a single Semantic Scholar batch lookup
+  (by arXiv-id/DOI) → citation *velocity* (cites/year); falls back to
+  venue/peer-review/centrality proxies when S2 is unreachable or unmatched.
+  Set `SEMANTIC_SCHOLAR_API_KEY` for reliable, higher rate limits (unauthenticated
+  S2 often 429s — the pipeline retries then fails open).
+- **Recency** — time-decayed score from the publication year/date.
+- **Two-track selection** reserves slots for the top papers by quality *and* by
+  recency (interleaved), then fills the rest by a blended score, so the survey
+  covers both seminal high-impact work and the latest preprints. Tunable via the
+  `RANK_*` env vars.
 
 ## Setup
 

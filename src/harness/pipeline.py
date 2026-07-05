@@ -12,10 +12,12 @@ from .agents.verifier_agent import VerifierAgent
 from .agents.writer_agent import WriterAgent
 from .config import Settings, load_settings
 from .discovery import discover
+from .enrichment import enrich_citations
 from .evidence import build_evidence_bank
 from .llm.intern_s2 import InternS2Client
 from .llm.mock import MockLLM
 from .llm.pool import InternS2ClientPool
+from .ranking import rank_papers
 from .render import render_html, render_markdown
 from .schemas import (
     Cards,
@@ -28,7 +30,13 @@ from .schemas import (
     TaxonomyResult,
     VerifiedSurvey,
 )
-from .sources import FixtureSource, SciverseSource, build_paper_source
+from .sources import (
+    ArxivSource,
+    CompositeSource,
+    FixtureSource,
+    SciverseSource,
+    build_paper_source,
+)
 from .utils.io import ensure_dir, read_json, read_jsonl, write_json, write_jsonl, write_text
 from .utils.logger import setup_logger
 
@@ -62,7 +70,9 @@ class HarnessPipeline:
         # unexpectedly hits the live Sciverse API just because a token is set.
         self._source_offline = offline or force_mock
         self._use_fixture_source = self._source_offline or not self.settings.sciverse_api_token
-        self._cached_source: FixtureSource | SciverseSource | None = None
+        self._cached_source: (
+            FixtureSource | SciverseSource | ArxivSource | CompositeSource | None
+        ) = None
         ensure_dir(self.settings.output_dir)
         ensure_dir(self.settings.log_dir)
         self.logger = setup_logger(self.settings.log_dir / "run.log")
@@ -128,19 +138,31 @@ class HarnessPipeline:
         plan = plan or self._load_plan(topic)
         self.logger.info("Stage discover: %s", topic)
         source = self._source()
-        # Retrieve a wider candidate pool, then relevance-filter down, so dropped
-        # off-topic papers don't cost us on-topic ones.
-        discovery = discover(
-            topic=plan.topic or topic,
+        target = self.settings.discover_max_papers
+        topic_str = plan.topic or topic
+
+        # 1. Retrieve a wide candidate pool (search + dedupe).
+        pool = discover(
+            topic=topic_str,
             queries=plan.search_queries,
             source=source,
-            max_papers=self.settings.discover_max_papers * 2,
+            max_papers=target * 2,
             logger=self.logger,
+        ).papers
+
+        # 2. Drop off-topic papers (no cap yet — rank the whole relevant set).
+        relevant = RelevanceAgent(llm=self.llm, logger=self.logger).filter(
+            topic_str, pool, max_keep=len(pool)
         )
-        kept = RelevanceAgent(llm=self.llm, logger=self.logger).filter(
-            plan.topic or topic, discovery.papers, self.settings.discover_max_papers
-        )
-        discovery = Discovery(topic=discovery.topic, papers=kept)
+
+        # 3. Quality signal: real citation counts (live sources only; fail-open).
+        if not self._use_fixture_source:
+            enrich_citations(relevant, settings=self.settings, logger=self.logger)
+
+        # 4. Two-track quality+recency ranking -> final top-N.
+        ranked = rank_papers(relevant, settings=self.settings, top_n=target, logger=self.logger)
+
+        discovery = Discovery(topic=topic_str, papers=ranked)
         write_json(self._p("discovery.json"), discovery.model_dump())
         return discovery
 

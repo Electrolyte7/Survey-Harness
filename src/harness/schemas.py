@@ -33,9 +33,16 @@ class PaperRef(BaseModel):
     unique_id: str = ""  # Sciverse unique_id, used for relation/citation graph
     url: str = ""
     abstract: str = ""
-    source: str = "sciverse"
+    source: str = "sciverse"  # sciverse | arxiv | fixture
     matched_queries: list[str] = Field(default_factory=list)
-    score: float = 0.0
+    score: float = 0.0  # final blended quality+recency rank score
+    # arXiv / citation / ranking signals (all optional; defaulted so existing
+    # data and tests still validate).
+    arxiv_id: str = ""
+    published_date: str = ""  # full ISO date when known (arXiv); Sciverse gives only year
+    citation_count: int | None = None  # from Semantic Scholar enrichment
+    quality_score: float | None = None  # ranking transparency
+    recency_score: float | None = None
 
 
 class Discovery(BaseModel):

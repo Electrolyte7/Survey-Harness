@@ -24,6 +24,17 @@ def parse_args() -> argparse.Namespace:
         help="Plant a deliberately unsupported claim to demo the citation verifier.",
     )
     parser.add_argument("--lang", default=None, help="Survey prose language for the live LLM (e.g. en, zh).")
+    parser.add_argument(
+        "--source",
+        default=None,
+        choices=["sciverse", "arxiv", "both"],
+        help="Discovery paper source (default: both). Ignored in --offline (fixture).",
+    )
+    parser.add_argument(
+        "--arxiv-fulltext",
+        action="store_true",
+        help="Parse arXiv PDFs via MinerU into full-text evidence (slower; else abstract-only).",
+    )
     return parser.parse_args()
 
 
@@ -31,6 +42,10 @@ def main() -> int:
     args = parse_args()
     if args.lang:
         os.environ["SURVEY_LANG"] = args.lang
+    if args.source:
+        os.environ["SURVEY_SOURCE"] = args.source
+    if args.arxiv_fulltext:
+        os.environ["ARXIV_FULLTEXT_EVIDENCE"] = "true"
 
     # Import after env is set so load_settings() picks up SURVEY_LANG.
     from src.harness.pipeline import HarnessPipeline

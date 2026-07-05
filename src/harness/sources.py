@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any
 
 from .schemas import Evidence, PaperRef
+from .skills.adapters.arxiv import ArxivClient
+from .skills.adapters.mineru import MinerUClient
 from .skills.adapters.sciverse import SciverseClient
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures" / "world_models.json"
@@ -252,19 +254,247 @@ class SciverseSource:
         return evidence
 
 
+# ---------------------------------------------------------------------------
+# Live arXiv source
+# ---------------------------------------------------------------------------
+
+
+def _year_from_iso(value: str) -> int | None:
+    match = re.match(r"\s*(\d{4})", value or "")
+    return int(match.group(1)) if match else None
+
+
+def _chunk_markdown(markdown: str, top_k: int) -> list[dict[str, Any]]:
+    """Split MinerU markdown into a few substantive, section-labeled evidence
+    chunks, sampled evenly across the document (provenance = char offset)."""
+    blocks: list[dict[str, Any]] = []
+    section = ""
+    offset = 0
+    for para in re.split(r"\n\s*\n", markdown or ""):
+        start = offset
+        offset += len(para) + 2
+        p = para.strip()
+        if not p:
+            continue
+        header = re.match(r"^#{1,6}\s+(.*)", p)
+        if header:
+            section = header.group(1).strip()[:80]
+            continue
+        # Skip non-prose (tables, images) and back-matter (references, etc.).
+        if len(p) < 200 or p[:12].lstrip().startswith(("|", "![", "<table")):
+            continue
+        if re.search(r"\b(reference|bibliography|acknowledg)", section, re.IGNORECASE):
+            continue
+        blocks.append(
+            {
+                "evidence_text": _truncate(p),
+                "section": section or "Body",
+                "offset": start,
+                "claim_type": "problem" if not blocks else "method",
+            }
+        )
+    if not blocks:
+        return []
+    k = max(1, min(top_k, len(blocks)))
+    if len(blocks) <= k:
+        return blocks
+    step = len(blocks) / k
+    return [blocks[int(i * step)] for i in range(k)]
+
+
+class ArxivSource:
+    """Wraps the arXiv ToolSpec client as a discovery PaperSource.
+
+    arXiv has no full-text chunks / Sciverse doc_id, so evidence is the abstract
+    (still real, citable evidence with provenance = the arXiv record). arXiv's
+    edge is a full submission timestamp, carried on ``published_date`` for finer
+    recency scoring than the integer year.
+    """
+
+    def __init__(
+        self,
+        client: ArxivClient,
+        logger: logging.Logger | None = None,
+        mineru_client: MinerUClient | None = None,
+        fulltext: bool = False,
+    ) -> None:
+        self.client = client
+        self.logger = logger or logging.getLogger("survey_harness")
+        self.mineru = mineru_client
+        self.fulltext = fulltext
+
+    def search_papers(self, queries: list[str], limit: int) -> list[PaperRef]:
+        by_key: dict[str, PaperRef] = {}
+        max_results = max(1, min(limit, 100))
+        for query in queries:
+            res = self.client.search_papers(
+                {"query": query, "max_results": max_results, "sort_by": "relevance"}
+            )
+            if not res.get("ok"):
+                self.logger.warning("arXiv search failed for %r: %s", query, res.get("message"))
+                continue
+            for paper in res.get("papers", []):
+                ref = self._to_paper_ref(paper, query)
+                key = ref.arxiv_id or ref.doi or ref.title.lower()
+                if not key:
+                    continue
+                if key in by_key:
+                    if query not in by_key[key].matched_queries:
+                        by_key[key].matched_queries.append(query)
+                        by_key[key].score = float(len(by_key[key].matched_queries))
+                else:
+                    by_key[key] = ref
+        return list(by_key.values())
+
+    def _to_paper_ref(self, paper: dict[str, Any], query: str) -> PaperRef:
+        authors = [a for a in (paper.get("authors") or []) if a]
+        published = paper.get("published") or paper.get("updated") or ""
+        year = _year_from_iso(published)
+        title = paper.get("title", "")
+        venue = paper.get("journal_ref") or "arXiv"
+        return PaperRef(
+            paper_id=make_paper_id(authors, year, title),
+            title=title,
+            authors=authors,
+            year=year,
+            venue=venue,
+            doi=paper.get("doi") or "",
+            url=paper.get("abs_url") or "",
+            abstract=paper.get("summary") or "",
+            source="arxiv",
+            matched_queries=[query],
+            score=1.0,
+            arxiv_id=paper.get("arxiv_id") or "",
+            published_date=published,
+        )
+
+    def evidence_for_paper(self, paper: PaperRef, top_k: int) -> list[Evidence]:
+        evidence: list[Evidence] = []
+        if paper.abstract:
+            evidence.append(
+                Evidence(
+                    evidence_id=f"{paper.paper_id}#0",
+                    paper_id=paper.paper_id,
+                    claim_type="problem",
+                    evidence_text=_truncate(paper.abstract),
+                    section="Abstract",
+                    source_kind="abstract",
+                    score=1.0,
+                )
+            )
+        # Opt-in: parse the arXiv PDF via MinerU into full-text evidence chunks.
+        if self.fulltext and self.mineru is not None:
+            for row in self._fulltext_rows(paper, top_k):
+                evidence.append(
+                    Evidence(
+                        evidence_id=f"{paper.paper_id}#{len(evidence)}",
+                        paper_id=paper.paper_id,
+                        claim_type=row["claim_type"],
+                        evidence_text=row["evidence_text"],
+                        section=row["section"],
+                        offset=row.get("offset"),
+                        source_kind="main",
+                        score=0.8,
+                    )
+                )
+        return evidence
+
+    def _fulltext_rows(self, paper: PaperRef, top_k: int) -> list[dict[str, Any]]:
+        if self.mineru is None:
+            return []
+        pdf_url = f"https://arxiv.org/pdf/{paper.arxiv_id}" if paper.arxiv_id else ""
+        if not pdf_url:
+            return []
+        self.logger.info("MinerU parsing arXiv PDF for %s ...", paper.paper_id)
+        # Cap to the first 20 pages: MinerU's agent API rejects longer docs, and
+        # the intro/method/results that anchor evidence are almost always here.
+        res = self.mineru.parse_url({"url": pdf_url, "poll": True, "page_range": "1-20"})
+        if not res.get("ok") or not res.get("markdown"):
+            self.logger.warning(
+                "MinerU parse failed for %s (%s); abstract-only.",
+                paper.paper_id, res.get("message") or res.get("error_type"),
+            )
+            return []
+        return _chunk_markdown(res["markdown"], top_k)
+
+
+# ---------------------------------------------------------------------------
+# Composite (Sciverse + arXiv) source
+# ---------------------------------------------------------------------------
+
+
+class CompositeSource:
+    """Fan out search across several sources and route evidence back by ``source``.
+
+    Sub-sources are searched in order, so listing Sciverse first means the
+    title-dedup in ``discover()`` keeps the evidence-rich Sciverse copy of a
+    paper that also exists on arXiv.
+    """
+
+    def __init__(self, sources: list, logger: logging.Logger | None = None) -> None:
+        self.sources = sources
+        self.logger = logger or logging.getLogger("survey_harness")
+        self._by_source = {getattr(s, "SOURCE_NAME", None): s for s in sources}
+
+    def search_papers(self, queries: list[str], limit: int) -> list[PaperRef]:
+        combined: list[PaperRef] = []
+        for source in self.sources:
+            combined.extend(source.search_papers(queries, limit))
+        return combined
+
+    def evidence_for_paper(self, paper: PaperRef, top_k: int) -> list[Evidence]:
+        source = self._by_source.get(paper.source)
+        if source is None:
+            self.logger.warning("No sub-source for paper.source=%r; abstract only.", paper.source)
+            if not paper.abstract:
+                return []
+            return [
+                Evidence(
+                    evidence_id=f"{paper.paper_id}#0",
+                    paper_id=paper.paper_id,
+                    claim_type="problem",
+                    evidence_text=_truncate(paper.abstract),
+                    section="Abstract",
+                    source_kind="abstract",
+                    score=1.0,
+                )
+            ]
+        return source.evidence_for_paper(paper, top_k)
+
+
 def build_paper_source(
     settings: Any,
     *,
     offline: bool,
     session: Any | None = None,
     logger: logging.Logger | None = None,
-) -> FixtureSource | SciverseSource:
-    """Pick the source. Offline (or missing token) -> fixture; else live Sciverse."""
+) -> FixtureSource | SciverseSource | ArxivSource | CompositeSource:
+    """Pick the source. Offline (or missing Sciverse token) -> fixture. Otherwise
+    honor settings.survey_source: sciverse | arxiv | both."""
     if offline or not getattr(settings, "sciverse_api_token", None):
         return FixtureSource()
-    client = SciverseClient(
-        base_url=getattr(settings, "sciverse_api_base", None),
-        token=settings.sciverse_api_token,
-        session=session,
-    )
-    return SciverseSource(client, logger=logger)
+
+    survey_source = (getattr(settings, "survey_source", "both") or "both").lower()
+
+    def _sciverse() -> SciverseSource:
+        client = SciverseClient(
+            base_url=getattr(settings, "sciverse_api_base", None),
+            token=settings.sciverse_api_token,
+            session=session,
+        )
+        src = SciverseSource(client, logger=logger)
+        src.SOURCE_NAME = "sciverse"  # type: ignore[attr-defined]
+        return src
+
+    def _arxiv() -> ArxivSource:
+        fulltext = bool(getattr(settings, "arxiv_fulltext_evidence", False))
+        mineru = MinerUClient() if fulltext else None
+        src = ArxivSource(ArxivClient(), logger=logger, mineru_client=mineru, fulltext=fulltext)
+        src.SOURCE_NAME = "arxiv"  # type: ignore[attr-defined]
+        return src
+
+    if survey_source == "sciverse":
+        return _sciverse()
+    if survey_source == "arxiv":
+        return _arxiv()
+    return CompositeSource([_sciverse(), _arxiv()], logger=logger)
