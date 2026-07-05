@@ -31,6 +31,7 @@ from .schemas import (
     TaxonomyResult,
     VerifiedSurvey,
 )
+from .skills.adapters.survey_review import build_literature_matrix
 from .sources import (
     ArxivSource,
     CompositeSource,
@@ -349,6 +350,7 @@ class HarnessPipeline:
         verified = verified or self._load_verified()
         evidences = evidences if evidences is not None else self._load_evidence()
         self.logger.info("Stage render")
+        self._write_literature_matrix(discovery, cards, evidences)
 
         title = verified.draft.title or f"{topic}: An Evidence-Grounded Survey"
         subtitle = verified.draft.subtitle
@@ -372,6 +374,7 @@ class HarnessPipeline:
         plan = self.run_plan(topic)
         discovery = self.run_discover(topic, plan=plan)
         cards, evidences = self.run_cards(topic, discovery=discovery)
+        self._write_literature_matrix(discovery, cards, evidences)
         taxonomy = self.run_taxonomy(topic, cards=cards)
         draft = self.run_write(
             topic, plan=plan, evidences=evidences, inject_false_claim=inject_false_claim
@@ -383,6 +386,70 @@ class HarnessPipeline:
         )
         self.logger.info("Pipeline complete: %s", paths)
         return paths
+
+    def _write_literature_matrix(
+        self,
+        discovery: Discovery,
+        cards: Cards,
+        evidences: list[Evidence],
+    ) -> dict:
+        paper_by_id = {paper.paper_id: paper for paper in discovery.papers}
+        evidence_by_paper: dict[str, list[Evidence]] = {}
+        for evidence in evidences:
+            evidence_by_paper.setdefault(evidence.paper_id, []).append(evidence)
+
+        records = []
+        for card in cards.cards:
+            paper = paper_by_id.get(card.paper_id)
+            paper_evidence = evidence_by_paper.get(card.paper_id, [])
+            evidence_ids = card.evidence_ids or [evidence.evidence_id for evidence in paper_evidence]
+            records.append(
+                {
+                    "title": card.title or (paper.title if paper else card.paper_id),
+                    "authors": paper.authors if paper else [],
+                    "year": card.year or (paper.year if paper else None),
+                    "venue": card.venue or (paper.venue if paper else ""),
+                    "doi": paper.doi if paper else "",
+                    "arxiv_id": paper.arxiv_id if paper else "",
+                    "doc_id": paper.doc_id if paper else "",
+                    "source_ref": self._matrix_source_ref(paper, card.paper_id),
+                    "domain": card.task,
+                    "method": card.method or card.core_idea,
+                    "model_family": card.architecture,
+                    "training_paradigm": card.training_objective,
+                    "task": card.task,
+                    "evaluation": card.evaluation,
+                    "finding": card.main_results or card.core_idea,
+                    "limitation": card.limitations,
+                    "use_in_review": card.relation_future or card.relation_prior,
+                    "evidence_ids": evidence_ids,
+                }
+            )
+
+        matrix = build_literature_matrix(
+            {
+                "records": records,
+                "matrix_type": "literature_matrix",
+                "group_by": "source",
+                "quality_report": True,
+            }
+        )
+        write_json(self._p("literature_matrix.json"), matrix)
+        return matrix
+
+    @staticmethod
+    def _matrix_source_ref(paper: object | None, fallback: str) -> str:
+        if paper is None:
+            return fallback
+        if getattr(paper, "doc_id", ""):
+            return str(getattr(paper, "doc_id"))
+        if getattr(paper, "doi", ""):
+            return str(getattr(paper, "doi"))
+        if getattr(paper, "arxiv_id", ""):
+            return f"arxiv:{getattr(paper, 'arxiv_id')}"
+        if getattr(paper, "url", ""):
+            return str(getattr(paper, "url"))
+        return str(getattr(paper, "paper_id", "") or fallback)
 
     # --------------------------------------------------------------- loaders
     def _load_plan(self, topic: str) -> PlanOutput:
