@@ -37,13 +37,12 @@ class OpenAICompatibleJudgeClient:
         self.api_base_url = (
             api_base_url
             or os.getenv("JUDGE_API_BASE_URL")
-            or os.getenv("OPENAI_IMAGE_API_BASE_URL")
             or os.getenv("OPENAI_API_BASE_URL")
             or "https://api.openai.com"
         ).rstrip("/")
-        self.api_key = api_key or os.getenv("JUDGE_API_KEY") or os.getenv("OPENAI_IMAGE_API_KEY") or os.getenv("OPENAI_API_KEY")
+        self.api_key = api_key or os.getenv("JUDGE_API_KEY") or os.getenv("OPENAI_API_KEY")
         self.model = model or os.getenv("JUDGE_MODEL") or "gpt-5.5"
-        self.timeout = timeout or int(os.getenv("JUDGE_TIMEOUT_SECONDS") or os.getenv("OPENAI_IMAGE_TIMEOUT_SECONDS") or "120")
+        self.timeout = timeout or int(os.getenv("JUDGE_TIMEOUT_SECONDS") or "120")
         self.session = session or requests.Session()
 
     def list_models(self) -> list[str]:
@@ -59,7 +58,7 @@ class OpenAICompatibleJudgeClient:
 
     def judge_json(self, *, system: str, user: str, temperature: float = 0.0) -> dict[str, Any]:
         if not self.api_key:
-            raise JudgeError("JUDGE_API_KEY, OPENAI_IMAGE_API_KEY, or OPENAI_API_KEY is required.")
+            raise JudgeError("JUDGE_API_KEY or OPENAI_API_KEY is required.")
         response = self.session.post(
             f"{self.api_base_url}/v1/chat/completions",
             headers=self._headers(),

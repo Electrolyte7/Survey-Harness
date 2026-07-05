@@ -4,8 +4,12 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+import src.harness.judge_eval as judge_eval
 from src.harness.judge_eval import (
     OpenAICompatibleJudgeClient,
+    JudgeError,
     build_survey_judge_payload,
     citation_precheck,
     evaluate_and_write_survey_artifacts,
@@ -75,6 +79,21 @@ def test_openai_compatible_judge_discovers_models_and_scores_json() -> None:
     assert post_call["url"] == "https://agiapi.cloud/v1/chat/completions"
     assert post_call["headers"]["Authorization"] == "Bearer unit-test-key"
     assert post_call["json"]["model"] == "gpt-5.5"
+
+
+def test_judge_does_not_fall_back_to_image_api_env(monkeypatch) -> None:
+    monkeypatch.setattr(judge_eval, "load_dotenv", lambda dotenv_path=None: True)
+    for key in ["JUDGE_API_BASE_URL", "JUDGE_API_KEY", "OPENAI_API_BASE_URL", "OPENAI_API_KEY"]:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("OPENAI_IMAGE_API_BASE_URL", "https://image.example")
+    monkeypatch.setenv("OPENAI_IMAGE_API_KEY", "image-key")
+
+    client = OpenAICompatibleJudgeClient(session=FakeSession())
+
+    assert client.api_base_url == "https://api.openai.com"
+    assert client.api_key is None
+    with pytest.raises(JudgeError, match="JUDGE_API_KEY or OPENAI_API_KEY"):
+        client.judge_json(system="judge", user="survey")
 
 
 def test_build_survey_judge_payload_mentions_evidence_and_matrix_checks() -> None:

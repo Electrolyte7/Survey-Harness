@@ -22,6 +22,8 @@ class ResearchImageClient:
         image_model: str | None = None,
         output_dir: Path | str | None = None,
         timeout: int | None = None,
+        api_style: str | None = None,
+        image_response_format: str | None = None,
         session: Any | None = None,
     ) -> None:
         self.api_base_url = (api_base_url or os.getenv("OPENAI_IMAGE_API_BASE_URL") or "https://api.openai.com").rstrip("/")
@@ -30,6 +32,10 @@ class ResearchImageClient:
         self.image_model = image_model or os.getenv("OPENAI_IMAGE_MODEL", "gpt-image-2")
         self.output_dir = Path(output_dir or os.getenv("IMAGE_ARTIFACT_DIR", ".harness/artifacts/images"))
         self.timeout = timeout or int(os.getenv("OPENAI_IMAGE_TIMEOUT_SECONDS", "120"))
+        self.api_style = (api_style or os.getenv("OPENAI_IMAGE_API_STYLE") or "responses").strip().lower()
+        self.image_response_format = (
+            image_response_format or os.getenv("OPENAI_IMAGE_RESPONSE_FORMAT") or "b64_json"
+        ).strip()
         self.session = session or requests.Session()
 
     def generate_research_figure(self, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -48,22 +54,13 @@ class ResearchImageClient:
                 "retryable": False,
             }
 
-        payload = {
-            "model": self.response_model,
-            "input": _research_prompt(arguments),
-            "tools": [
-                {
-                    "type": "image_generation",
-                    "model": self.image_model,
-                    "size": arguments.get("size", "1024x1024"),
-                }
-            ],
-        }
-        for key in ["quality", "background"]:
-            if arguments.get(key):
-                payload["tools"][0][key] = arguments[key]
-
-        response = self._post_with_retry(payload)
+        prompt = _research_prompt(arguments)
+        if self.api_style in {"images", "image", "generations", "images_api"}:
+            payload = _images_payload(self.image_model, prompt, arguments, self.image_response_format)
+            response = self._post_images_with_retry(payload)
+        else:
+            payload = _responses_payload(self.response_model, self.image_model, prompt, arguments)
+            response = self._post_responses_with_retry(payload)
         if response.status_code >= 400:
             return {
                 "ok": False,
@@ -74,16 +71,17 @@ class ResearchImageClient:
 
         data = response.json()
         image_b64 = _extract_image_b64(data)
-        if not image_b64:
+        image_url = _extract_image_url(data)
+        if not image_b64 and not image_url:
             return {
                 "ok": False,
                 "error_type": "MalformedResponse",
-                "message": "No image_generation_call result found in Responses API output.",
+                "message": "No image bytes found in image generation API output.",
                 "retryable": False,
                 "raw_keys": sorted(data.keys()) if isinstance(data, dict) else [],
             }
 
-        image_bytes = base64.b64decode(image_b64)
+        image_bytes = base64.b64decode(image_b64) if image_b64 else self._download_image(image_url)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         path = self.output_dir / _safe_filename(arguments.get("filename") or "research-figure.png")
         path.write_bytes(image_bytes)
@@ -97,9 +95,18 @@ class ResearchImageClient:
             "bytes": len(image_bytes),
             "model": self.image_model,
             "response_model": self.response_model,
+            "source_url": image_url,
         }
 
-    def _post_with_retry(self, payload: dict[str, Any]) -> Any:
+    def _download_image(self, url: str | None) -> bytes:
+        if not url:
+            return b""
+        response = self.session.get(url, timeout=self.timeout)
+        if response.status_code >= 400:
+            raise requests.HTTPError(f"Image download failed HTTP {response.status_code}: {response.text}")
+        return response.content
+
+    def _post_responses_with_retry(self, payload: dict[str, Any]) -> Any:
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
@@ -118,6 +125,31 @@ class ResearchImageClient:
                 json=payload,
                 timeout=self.timeout,
             )
+        return response
+
+    def _post_images_with_retry(self, payload: dict[str, Any]) -> Any:
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        image_path = str(payload.pop("_input_image_path", "") or "").strip()
+        endpoint = "edits" if image_path else "generations"
+        files = _image_files(image_path) if image_path else None
+        body_key = "data" if files else "json"
+        response = self.session.post(
+            f"{self.api_base_url}/v1/images/{endpoint}",
+            headers=headers,
+            **{body_key: payload},
+            files=files,
+            timeout=self.timeout,
+        )
+        if response.status_code in {429, 500, 502, 503, 504}:
+            time.sleep(2)
+            response = self.session.post(
+                f"{self.api_base_url}/v1/images/{endpoint}",
+                headers=headers,
+                **{body_key: payload},
+                files=files,
+                timeout=self.timeout,
+            )
+        _close_files(files)
         return response
 
 
@@ -155,6 +187,10 @@ def build_image_generation_tools(client: ResearchImageClient | None = None) -> l
                     "key_findings": {"type": "array", "items": {"type": "string"}},
                     "taxonomy_nodes": {"type": "array", "items": {"type": "string"}},
                     "caption": {"type": "string"},
+                    "input_image_path": {
+                        "type": "string",
+                        "description": "Optional local reference image path; when set, the image API edit endpoint is used.",
+                    },
                     "visual_goal": {"type": "string"},
                     "audience": {"type": "string"},
                     "evidence_ids": {"type": "array", "items": {"type": "string"}},
@@ -222,6 +258,65 @@ def _research_prompt(arguments: dict[str, Any]) -> str:
     return " ".join(parts)
 
 
+def _responses_payload(
+    response_model: str,
+    image_model: str,
+    prompt: str,
+    arguments: dict[str, Any],
+) -> dict[str, Any]:
+    payload = {
+        "model": response_model,
+        "input": prompt,
+        "tools": [
+            {
+                "type": "image_generation",
+                "model": image_model,
+                "size": arguments.get("size", "1024x1024"),
+            }
+        ],
+    }
+    for key in ["quality", "background"]:
+        if arguments.get(key):
+            payload["tools"][0][key] = arguments[key]
+    return payload
+
+
+def _images_payload(
+    image_model: str,
+    prompt: str,
+    arguments: dict[str, Any],
+    response_format: str,
+) -> dict[str, Any]:
+    payload = {
+        "model": image_model,
+        "prompt": prompt,
+        "n": str(arguments.get("n") or "1"),
+        "size": arguments.get("size", "1024x1024"),
+        "quality": arguments.get("quality") or "auto",
+        "response_format": arguments.get("response_format") or response_format,
+    }
+    if arguments.get("background"):
+        payload["background"] = arguments["background"]
+    if arguments.get("input_image_path"):
+        payload["_input_image_path"] = str(arguments["input_image_path"])
+    return payload
+
+
+def _image_files(image_path: str) -> list[tuple[str, tuple[str, Any, str]]]:
+    path = Path(image_path)
+    mime_type = {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".webp": "image/webp",
+    }.get(path.suffix.lower(), "image/png")
+    return [("image", (path.name, path.open("rb"), mime_type))]
+
+
+def _close_files(files: list[tuple[str, tuple[str, Any, str]]] | None) -> None:
+    for _, (_, handle, _) in files or []:
+        handle.close()
+
+
 def _figure_type_guidance(figure_type: str) -> str:
     templates = {
         "taxonomy": "Build a hierarchical taxonomy with grouped categories, clear parent-child relations, and concise method labels.",
@@ -277,6 +372,16 @@ def _extract_image_b64(data: dict[str, Any]) -> str | None:
     for item in data.get("output", []) if isinstance(data, dict) else []:
         if isinstance(item, dict) and item.get("type") == "image_generation_call" and item.get("result"):
             return item["result"]
+    for item in data.get("data", []) if isinstance(data, dict) else []:
+        if isinstance(item, dict) and item.get("b64_json"):
+            return item["b64_json"]
+    return None
+
+
+def _extract_image_url(data: dict[str, Any]) -> str | None:
+    for item in data.get("data", []) if isinstance(data, dict) else []:
+        if isinstance(item, dict) and item.get("url"):
+            return item["url"]
     return None
 
 
