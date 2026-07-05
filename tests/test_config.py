@@ -101,3 +101,19 @@ def test_load_settings_no_keys_yields_empty_list(monkeypatch) -> None:
     assert settings.intern_api_keys == []
     assert settings.intern_api_key is None
     assert settings.intern_max_concurrency == 1
+
+
+def test_load_settings_reads_image_and_figure_options(monkeypatch, tmp_path: Path) -> None:
+    _no_dotenv(monkeypatch)
+    style = tmp_path / "style.png"
+    monkeypatch.setenv("OPENAI_IMAGE_QUALITY", "low")
+    monkeypatch.setenv("OPENAI_IMAGE_RESPONSE_FORMAT", "url")
+    monkeypatch.setenv("OPENAI_IMAGE_STYLE_REFERENCE", str(style))
+    monkeypatch.setenv("FIGURE_MAX_PAPERS", "4")
+
+    settings = config.load_settings()
+
+    assert settings.openai_image_quality == "low"
+    assert settings.openai_image_response_format == "url"
+    assert settings.openai_image_style_reference == style
+    assert settings.figure_max_papers == 4

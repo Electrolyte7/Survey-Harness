@@ -10,10 +10,12 @@ from src.harness import config
 from src.harness.agents.overview_image import generate_overview_image
 from src.harness.config import Settings
 from src.harness.pipeline import HarnessPipeline
-from src.harness.render import render_html
+from src.harness.render import render_html, render_markdown
 from src.harness.schemas import (
     Cards,
     Discovery,
+    FigureCollection,
+    FigureItem,
     OverviewImage,
     PaperCard,
     SurveyDraft,
@@ -115,6 +117,14 @@ def test_no_key_is_skipped_not_fatal(tmp_path) -> None:
     assert ov.source == "skipped" and ov.image_path is None
 
 
+def test_no_key_without_client_is_skipped_not_fatal(tmp_path) -> None:
+    ov = generate_overview_image(
+        "World Models", _taxonomy(), _cards(),
+        settings=_settings(tmp_path), output_dir=tmp_path, force_mock=False,
+    )
+    assert ov.source == "skipped" and ov.image_path is None
+
+
 def test_client_error_is_failed_not_fatal(tmp_path) -> None:
     ov = generate_overview_image(
         "World Models", _taxonomy(), _cards(),
@@ -159,6 +169,50 @@ def test_render_html_without_overview_has_no_figure() -> None:
         verified=verified, evidences=evidences,
     )
     assert "figure class='overview'" not in html  # additive, absent by default
+
+
+def test_render_outputs_selected_source_figures() -> None:
+    discovery, cards, taxonomy, verified, evidences = _min_bundle()
+    figures = FigureCollection(
+        topic="World Models",
+        figures=[
+            FigureItem(
+                figure_id="figure_001",
+                paper_id="p1",
+                image_path="figures/figure_001.png",
+                caption="A source figure.",
+                source="mineru",
+                selected=True,
+            )
+        ],
+    )
+
+    html = render_html(
+        title="T", subtitle="", discovery=discovery, cards=cards, taxonomy=taxonomy,
+        verified=verified, evidences=evidences,
+        figures=figures, figure_data_uris={"figure_001": "data:image/png;base64,AAAA"},
+    )
+    markdown = render_markdown(
+        title="T", subtitle="", cards=cards, taxonomy=taxonomy,
+        verified=verified, evidences=evidences, figures=figures,
+        overview=OverviewImage(image_path="overview/overview.svg", caption="Overview cap"),
+    )
+
+    assert "Selected Source Figures" in html
+    assert "data:image/png;base64,AAAA" in html
+    assert "Selected Source Figures" in markdown
+    assert "figures/figure_001.png" in markdown
+    assert "overview/overview.svg" in markdown
+
+
+def test_render_without_selected_figures_has_no_source_figure_section() -> None:
+    discovery, cards, taxonomy, verified, evidences = _min_bundle()
+    html = render_html(
+        title="T", subtitle="", discovery=discovery, cards=cards, taxonomy=taxonomy,
+        verified=verified, evidences=evidences,
+    )
+
+    assert "Selected Source Figures" not in html
 
 
 # --- offline pipeline e2e --------------------------------------------------

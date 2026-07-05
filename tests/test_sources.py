@@ -5,7 +5,7 @@ from typing import Any
 
 from src.harness.schemas import PaperRef
 from src.harness.skills.adapters.sciverse import SciverseClient
-from src.harness.sources import FixtureSource, SciverseSource, make_paper_id
+from src.harness.sources import ArxivSource, FixtureSource, SciverseSource, build_paper_source, make_paper_id
 
 
 class FakeResponse:
@@ -134,3 +134,14 @@ def test_sciverse_evidence_abstract_only_without_doc_id() -> None:
     assert len(evidence) == 1 and evidence[0].source_kind == "abstract"
     # no doc_id -> no content/semantic calls at all
     assert session.calls == []
+
+
+def test_build_paper_source_arxiv_does_not_require_sciverse_token() -> None:
+    class Settings:
+        survey_source = "arxiv"
+        sciverse_api_token = None
+        arxiv_fulltext_evidence = False
+
+    source = build_paper_source(Settings(), offline=False)
+
+    assert isinstance(source, ArxivSource)

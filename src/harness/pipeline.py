@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import base64
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Callable, TypeVar
 
 from .agents.card_agent import CardAgent
+from .agents.figures import FigureAgent
 from .agents.overview_image import generate_overview_image
 from .agents.planner import PlannerAgent
 from .agents.relevance_agent import RelevanceAgent
@@ -28,6 +31,7 @@ from .schemas import (
     Claim,
     Discovery,
     Evidence,
+    FigureCollection,
     OverviewImage,
     PlanOutput,
     SurveyDraft,
@@ -56,6 +60,13 @@ LIVE_FULL_EVIDENCE_PAPERS = 12
 # closing-bracket errors seen on long nested output.
 WRITER_MAX_SECTIONS = 8
 WRITER_EVIDENCE_CAP = 12
+_REPORT_IMAGE_MEDIA_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".svg": "image/svg+xml",
+    ".webp": "image/webp",
+}
 
 _T = TypeVar("_T")
 _R = TypeVar("_R")
@@ -84,7 +95,6 @@ class HarnessPipeline:
         self._source_offline = offline or force_mock
         # Offline/mock runs draw a placeholder overview image (no image API call).
         self._image_force_mock = offline or force_mock
-        self._use_fixture_source = self._source_offline or not self.settings.sciverse_api_token
         self._cached_source: (
             FixtureSource | SciverseSource | ArxivSource | CompositeSource | None
         ) = None
@@ -161,6 +171,7 @@ class HarnessPipeline:
         plan = plan or self._load_plan(topic)
         self.logger.info("Stage discover: %s", topic)
         source = self._source()
+        use_fixture_source = isinstance(source, FixtureSource)
         target = self.settings.discover_max_papers
         topic_str = plan.topic or topic
 
@@ -179,7 +190,7 @@ class HarnessPipeline:
         )
 
         # 3. Quality signal: real citation counts (live sources only; fail-open).
-        if not self._use_fixture_source:
+        if not use_fixture_source:
             enrich_citations(relevant, settings=self.settings, logger=self.logger)
 
         # 4. Two-track quality+recency ranking -> final top-N.
@@ -196,9 +207,10 @@ class HarnessPipeline:
         discovery = discovery or self._load_discovery()
         self.logger.info("Stage cards: %d papers", len(discovery.papers))
         source = self._source()
+        use_fixture_source = isinstance(source, FixtureSource)
         max_full = (
             len(discovery.papers)
-            if self._use_fixture_source
+            if use_fixture_source
             else min(len(discovery.papers), LIVE_FULL_EVIDENCE_PAPERS)
         )
         evidences = build_evidence_bank(
@@ -228,6 +240,32 @@ class HarnessPipeline:
         )
         write_json(self._p("taxonomy.json"), taxonomy.model_dump())
         return taxonomy
+
+    # --------------------------------------------------------------- figures
+    def run_figures(
+        self,
+        topic: str,
+        *,
+        discovery: Discovery | None = None,
+        cards: Cards | None = None,
+        taxonomy: TaxonomyResult | None = None,
+    ) -> FigureCollection:
+        discovery = discovery or self._load_discovery()
+        cards = cards or self._load_cards()
+        taxonomy = taxonomy or self._load_taxonomy()
+        self.logger.info("Stage figures")
+        try:
+            figures = FigureAgent(
+                output_dir=self.settings.output_dir,
+                force_mock=self._image_force_mock,
+                logger=self.logger,
+                max_papers=self.settings.figure_max_papers,
+            ).extract_and_select(topic, discovery, cards, taxonomy)
+        except Exception as exc:  # never break the pipeline on figure extraction
+            self.logger.warning("Figures stage failed; continuing without figures: %s", exc)
+            figures = FigureCollection(topic=topic)
+        write_json(self._p("figures.json"), figures.model_dump())
+        return figures
 
     # ----------------------------------------------------------------- write
     def run_write(
@@ -362,12 +400,26 @@ class HarnessPipeline:
         the report stays self-contained (and PDF-exportable)."""
         if overview is None or not overview.image_path:
             return None
-        path = self.settings.output_dir / overview.image_path
-        if not path.exists():
+        path = _resolve_report_image_asset(self.settings.output_dir, overview.image_path)
+        if path is None:
             return None
         b64 = base64.b64encode(path.read_bytes()).decode("ascii")
-        mime = overview.mime_type or "image/png"
+        mime = overview.mime_type or _media_type_for_path(path)
         return f"data:{mime};base64,{b64}"
+
+    def _figure_data_uris(self, figures: FigureCollection | None) -> dict[str, str]:
+        if figures is None:
+            return {}
+        uris: dict[str, str] = {}
+        for figure in figures.figures:
+            if not figure.image_path:
+                continue
+            path = _resolve_report_image_asset(self.settings.output_dir, figure.image_path)
+            if path is None:
+                continue
+            b64 = base64.b64encode(path.read_bytes()).decode("ascii")
+            uris[figure.figure_id] = f"data:{_media_type_for_path(path)};base64,{b64}"
+        return uris
 
     # ---------------------------------------------------------------- render
     def run_render(
@@ -379,6 +431,7 @@ class HarnessPipeline:
         taxonomy: TaxonomyResult | None = None,
         verified: VerifiedSurvey | None = None,
         evidences: list[Evidence] | None = None,
+        figures: FigureCollection | None = None,
         overview: OverviewImage | None = None,
     ) -> dict[str, str]:
         discovery = discovery or self._load_discovery()
@@ -386,6 +439,8 @@ class HarnessPipeline:
         taxonomy = taxonomy or self._load_taxonomy()
         verified = verified or self._load_verified()
         evidences = evidences if evidences is not None else self._load_evidence()
+        if figures is None:
+            figures = self._load_figures_optional()
         if overview is None:
             overview = self._load_overview_optional()
         self.logger.info("Stage render")
@@ -395,12 +450,14 @@ class HarnessPipeline:
         html = render_html(
             title=title, subtitle=subtitle, discovery=discovery, cards=cards,
             taxonomy=taxonomy, verified=verified, evidences=evidences,
+            figures=figures, figure_data_uris=self._figure_data_uris(figures),
             overview_data_uri=self._overview_data_uri(overview),
             overview_caption=overview.caption if overview else "",
         )
         md = render_markdown(
             title=title, subtitle=subtitle, cards=cards,
             taxonomy=taxonomy, verified=verified, evidences=evidences,
+            figures=figures, overview=overview,
         )
         html_path = self._p("report.html")
         md_path = self._p("report.md")
@@ -415,6 +472,7 @@ class HarnessPipeline:
         discovery = self.run_discover(topic, plan=plan)
         cards, evidences = self.run_cards(topic, discovery=discovery)
         taxonomy = self.run_taxonomy(topic, cards=cards)
+        figures = self.run_figures(topic, discovery=discovery, cards=cards, taxonomy=taxonomy)
         overview = self.run_overview(topic, taxonomy=taxonomy, cards=cards)
         draft = self.run_write(
             topic, plan=plan, evidences=evidences, inject_false_claim=inject_false_claim
@@ -422,7 +480,7 @@ class HarnessPipeline:
         verified = self.run_verify(topic, draft=draft, evidences=evidences)
         paths = self.run_render(
             topic, discovery=discovery, cards=cards, taxonomy=taxonomy,
-            verified=verified, evidences=evidences, overview=overview,
+            verified=verified, evidences=evidences, figures=figures, overview=overview,
         )
         self.logger.info("Pipeline complete: %s", paths)
         return paths
@@ -460,6 +518,12 @@ class HarnessPipeline:
             return None
         return OverviewImage.model_validate(read_json(path))
 
+    def _load_figures_optional(self) -> FigureCollection | None:
+        path = self._p("figures.json")
+        if not path.exists():
+            return None
+        return FigureCollection.model_validate(read_json(path))
+
     def _require(self, name: str, stage: str):
         path = self._p(name)
         if not path.exists():
@@ -468,3 +532,35 @@ class HarnessPipeline:
                 f"(or `--stage all`)."
             )
         return path
+
+
+def _resolve_report_image_asset(output_dir: Path, asset_path: str) -> Path | None:
+    if not asset_path or "\x00" in asset_path or "\\" in asset_path or "://" in asset_path:
+        return None
+    pure = PurePosixPath(asset_path)
+    if pure.is_absolute() or any(part in {"", ".", ".."} for part in pure.parts):
+        return None
+    if len(pure.parts) < 2 or pure.parts[0] not in {"figures", "overview"}:
+        return None
+    if pure.suffix.casefold() not in _REPORT_IMAGE_MEDIA_TYPES:
+        return None
+    root = (Path(output_dir) / pure.parts[0]).resolve()
+    candidate = (Path(output_dir) / Path(*pure.parts)).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError:
+        return None
+    if not candidate.exists() or not candidate.is_file():
+        return None
+    if candidate.suffix.casefold() == ".svg":
+        try:
+            text = candidate.read_text(encoding="utf-8", errors="ignore")[:200_000]
+        except OSError:
+            return None
+        if re.search(r"<\s*script\b|<\s*foreignObject\b|\son[a-z]+\s*=|javascript\s*:|data\s*:\s*text/html", text, re.I):
+            return None
+    return candidate
+
+
+def _media_type_for_path(path: Path) -> str:
+    return _REPORT_IMAGE_MEDIA_TYPES.get(path.suffix.casefold(), "application/octet-stream")

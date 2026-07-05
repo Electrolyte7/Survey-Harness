@@ -59,7 +59,11 @@ class Settings:
     openai_image_model: str = "gpt-image-2"
     openai_image_response_model: str = "gpt-5.5"
     openai_image_size: str = "1536x1024"
+    openai_image_quality: str = "medium"
+    openai_image_response_format: str = "b64_json"
     openai_image_timeout: int = 120
+    openai_image_style_reference: Path | None = None
+    figure_max_papers: int = 6
 
     @property
     def intern_api_url(self) -> str:
@@ -123,7 +127,11 @@ def load_settings() -> Settings:
         openai_image_model=os.getenv("OPENAI_IMAGE_MODEL") or "gpt-image-2",
         openai_image_response_model=os.getenv("OPENAI_IMAGE_RESPONSE_MODEL") or "gpt-5.5",
         openai_image_size=os.getenv("OPENAI_IMAGE_SIZE") or "1536x1024",
+        openai_image_quality=os.getenv("OPENAI_IMAGE_QUALITY") or "medium",
+        openai_image_response_format=os.getenv("OPENAI_IMAGE_RESPONSE_FORMAT") or "b64_json",
         openai_image_timeout=int(os.getenv("OPENAI_IMAGE_TIMEOUT_SECONDS") or "120"),
+        openai_image_style_reference=_env_path("OPENAI_IMAGE_STYLE_REFERENCE"),
+        figure_max_papers=int(os.getenv("FIGURE_MAX_PAPERS") or "6"),
         output_dir=Path(os.getenv("OUTPUT_DIR", "outputs")),
         log_dir=Path(os.getenv("LOG_DIR", "logs")),
     )
@@ -140,3 +148,10 @@ def _env_bool(name: str, *, default: bool) -> bool:
     if value is None:
         return default
     return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_path(name: str) -> Path | None:
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        return None
+    return Path(value.strip())

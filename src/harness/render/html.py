@@ -11,7 +11,7 @@ import html
 import json
 from typing import Any
 
-from ..schemas import Cards, Discovery, TaxonomyNode, TaxonomyResult, VerifiedSurvey
+from ..schemas import Cards, Discovery, FigureCollection, TaxonomyNode, TaxonomyResult, VerifiedSurvey
 from ._common import flagged_claims, paragraphs
 
 _STATUS_META = {
@@ -84,6 +84,9 @@ footer{margin-top:52px;color:var(--muted);font:italic 14px/1.6 Charter,"Sitka Te
 figure.overview{margin:26px 0 8px;text-align:center}
 figure.overview img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:3px;background:#fff}
 figure.overview figcaption{font:italic 400 14.5px/1.5 Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif;color:var(--muted);margin-top:8px}
+figure.source-figure{margin:18px 0 28px;text-align:center}
+figure.source-figure img{max-width:100%;height:auto;max-height:520px;border:1px solid var(--line);border-radius:3px;background:#fff}
+figure.source-figure figcaption{font:italic 400 14.5px/1.5 Charter,"Sitka Text",Georgia,Cambria,"Times New Roman",serif;color:var(--muted);margin-top:8px}
 /* Download-as-PDF button (screen only; hidden when printing) */
 #pdf-btn{position:fixed;top:22px;right:22px;z-index:40;font:600 12.5px/1 "Avenir Next",Avenir,"Segoe UI",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
 letter-spacing:.05em;color:#fff;background:var(--accent);border:none;border-radius:4px;padding:10px 15px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;
@@ -197,6 +200,8 @@ def render_html(
     taxonomy: TaxonomyResult,
     verified: VerifiedSurvey,
     evidences: list,
+    figures: FigureCollection | None = None,
+    figure_data_uris: dict[str, str] | None = None,
     overview_data_uri: str | None = None,
     overview_caption: str = "",
 ) -> str:
@@ -253,6 +258,22 @@ def render_html(
             f"<figure class='overview'><img alt='Survey overview figure' "
             f"src='{overview_data_uri}'/>{cap}</figure>"
         )
+
+    selected_figures = [f for f in (figures.figures if figures else []) if f.selected and f.figure_id in (figure_data_uris or {})]
+    if selected_figures:
+        p.append("<h2>Selected Source Figures</h2>")
+        for index, figure in enumerate(selected_figures, start=1):
+            data_uri = (figure_data_uris or {})[figure.figure_id]
+            details = [f"source: {figure.source}", f"paper: {figure.paper_id}"]
+            if figure.page is not None:
+                details.append(f"p.{figure.page}")
+            if figure.section:
+                details.append(f"section: {figure.section}")
+            cap = figure.caption or "Selected source figure"
+            p.append(
+                f"<figure class='source-figure'><img alt='Selected source figure {index}' src='{data_uri}'/>"
+                f"<figcaption>Figure {index}. {_esc(cap)} <span class='prov'>{_esc(' · '.join(details))}</span></figcaption></figure>"
+            )
 
     # Verification panel
     p.append("<h2>Verification</h2><div class='panel'>")

@@ -70,6 +70,17 @@ def _run_pipeline(run_id: str, payload: dict) -> None:
         _update(run_id, stage="taxonomy")
         taxonomy = pipeline.run_taxonomy(topic, cards=cards)
 
+        figures = None
+        _update(run_id, stage="figures")
+        try:
+            figures = pipeline.run_figures(topic, discovery=discovery, cards=cards, taxonomy=taxonomy)
+        except Exception as exc:
+            pipeline.logger.warning("Figures stage failed in web run; continuing: %s", exc)
+            _detail(run_id, "figures", f"failed: {exc}")
+        else:
+            selected = sum(1 for figure in figures.figures if figure.selected)
+            _detail(run_id, "figures", f"{selected} selected / {len(figures.figures)} extracted")
+
         overview = None
         _update(run_id, stage="overview")
         try:
@@ -94,7 +105,7 @@ def _run_pipeline(run_id: str, payload: dict) -> None:
         _update(run_id, stage="render")
         paths = pipeline.run_render(
             topic, discovery=discovery, cards=cards, taxonomy=taxonomy,
-            verified=verified, evidences=evidences, overview=overview,
+            verified=verified, evidences=evidences, figures=figures, overview=overview,
         )
 
         _update(

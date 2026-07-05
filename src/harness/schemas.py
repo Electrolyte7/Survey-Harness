@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
 
 # ---------------------------------------------------------------------------
@@ -161,6 +163,32 @@ class TaxonomyResult(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# Optional stage: source-paper figures
+# ---------------------------------------------------------------------------
+
+
+class FigureItem(BaseModel):
+    figure_id: str
+    paper_id: str = ""
+    image_path: str = ""  # relative to output_dir, e.g. "figures/figure_001.png"
+    caption: str = ""
+    page: int | None = None
+    section: str | None = None
+    source: str = "unknown"  # mineru | sciverse | mock
+    figure_type: str = "unknown"
+    selected: bool = False
+    selected_for_section: str = ""
+    relevance_score: float = 0.0
+    reason: str = ""
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class FigureCollection(BaseModel):
+    topic: str
+    figures: list[FigureItem] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
 # Stage 5: survey draft (sentence-level claims with citations)
 # ---------------------------------------------------------------------------
 
@@ -229,3 +257,9 @@ class OverviewImage(BaseModel):
     reason: str = ""
     model: str = ""
     prompt: str = ""
+    prompt_path: str | None = None
+    size: str = ""
+    quality: str = ""
+    inserted: bool = False
+    error: str = ""
+    metadata: dict[str, Any] = Field(default_factory=dict)

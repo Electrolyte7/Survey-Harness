@@ -33,6 +33,7 @@ class _FakePipeline:
     calls: list[str] = []
     render_overview = object()
     fail_overview = False
+    fail_figures = False
 
     def __init__(self, *, offline: bool, settings: Settings) -> None:
         self.logger = _Logger()
@@ -52,6 +53,15 @@ class _FakePipeline:
     def run_taxonomy(self, topic: str, *, cards):
         self.calls.append("taxonomy")
         return SimpleNamespace(topic=topic, roots=[])
+
+    def run_figures(self, topic: str, *, discovery, cards, taxonomy):
+        self.calls.append("figures")
+        if self.fail_figures:
+            raise RuntimeError("figures unavailable")
+        return SimpleNamespace(
+            topic=topic,
+            figures=[SimpleNamespace(selected=True)],
+        )
 
     def run_overview(self, topic: str, *, taxonomy, cards):
         self.calls.append("overview")
@@ -94,6 +104,7 @@ def test_web_pipeline_runs_overview_before_render(monkeypatch, tmp_path: Path) -
     monkeypatch.setattr(server, "HarnessPipeline", _FakePipeline)
     _FakePipeline.calls = []
     _FakePipeline.fail_overview = False
+    _FakePipeline.fail_figures = False
     run_id = "callorder"
     _seed_run(run_id)
 
@@ -104,6 +115,7 @@ def test_web_pipeline_runs_overview_before_render(monkeypatch, tmp_path: Path) -
         "discover",
         "cards",
         "taxonomy",
+        "figures",
         "overview",
         "write",
         "verify",
@@ -111,6 +123,7 @@ def test_web_pipeline_runs_overview_before_render(monkeypatch, tmp_path: Path) -
     ]
     assert _FakePipeline.render_overview is not None
     assert server._RUNS[run_id]["done"] is True
+    assert server._RUNS[run_id]["details"]["figures"] == "1 selected / 1 extracted"
     assert server._RUNS[run_id]["details"]["overview"] == "mock -> overview/overview.svg"
 
 
@@ -119,6 +132,7 @@ def test_web_pipeline_overview_failure_is_non_blocking(monkeypatch, tmp_path: Pa
     monkeypatch.setattr(server, "HarnessPipeline", _FakePipeline)
     _FakePipeline.calls = []
     _FakePipeline.fail_overview = True
+    _FakePipeline.fail_figures = False
     run_id = "overviewfail"
     _seed_run(run_id)
 
@@ -129,6 +143,7 @@ def test_web_pipeline_overview_failure_is_non_blocking(monkeypatch, tmp_path: Pa
         "discover",
         "cards",
         "taxonomy",
+        "figures",
         "overview",
         "write",
         "verify",
@@ -138,6 +153,32 @@ def test_web_pipeline_overview_failure_is_non_blocking(monkeypatch, tmp_path: Pa
     assert server._RUNS[run_id]["stage"] == "done"
     assert "error" not in server._RUNS[run_id]
     assert server._RUNS[run_id]["details"]["overview"] == "failed: overview unavailable"
+
+
+def test_web_pipeline_figures_failure_is_non_blocking(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(server, "load_settings", lambda: _settings(tmp_path))
+    monkeypatch.setattr(server, "HarnessPipeline", _FakePipeline)
+    _FakePipeline.calls = []
+    _FakePipeline.fail_overview = False
+    _FakePipeline.fail_figures = True
+    run_id = "figuresfail"
+    _seed_run(run_id)
+
+    server._run_pipeline(run_id, {"topic": "World Models", "offline": True})
+
+    assert _FakePipeline.calls == [
+        "plan",
+        "discover",
+        "cards",
+        "taxonomy",
+        "figures",
+        "overview",
+        "write",
+        "verify",
+        "render",
+    ]
+    assert server._RUNS[run_id]["stage"] == "done"
+    assert server._RUNS[run_id]["details"]["figures"] == "failed: figures unavailable"
 
 
 def test_web_offline_pipeline_embeds_mock_overview_svg(monkeypatch, tmp_path: Path) -> None:

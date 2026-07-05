@@ -470,12 +470,16 @@ def build_paper_source(
     session: Any | None = None,
     logger: logging.Logger | None = None,
 ) -> FixtureSource | SciverseSource | ArxivSource | CompositeSource:
-    """Pick the source. Offline (or missing Sciverse token) -> fixture. Otherwise
-    honor settings.survey_source: sciverse | arxiv | both."""
-    if offline or not getattr(settings, "sciverse_api_token", None):
+    """Pick the source. Offline -> fixture. Otherwise honor survey_source.
+
+    arXiv does not require a Sciverse token. If both is requested without a
+    Sciverse token, skip Sciverse and still use arXiv.
+    """
+    if offline:
         return FixtureSource()
 
     survey_source = (getattr(settings, "survey_source", "both") or "both").lower()
+    has_sciverse_token = bool(getattr(settings, "sciverse_api_token", None))
 
     def _sciverse() -> SciverseSource:
         client = SciverseClient(
@@ -494,8 +498,12 @@ def build_paper_source(
         src.SOURCE_NAME = "arxiv"  # type: ignore[attr-defined]
         return src
 
-    if survey_source == "sciverse":
-        return _sciverse()
     if survey_source == "arxiv":
+        return _arxiv()
+    if survey_source == "sciverse":
+        if not has_sciverse_token:
+            return FixtureSource()
+        return _sciverse()
+    if not has_sciverse_token:
         return _arxiv()
     return CompositeSource([_sciverse(), _arxiv()], logger=logger)

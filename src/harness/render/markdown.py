@@ -1,7 +1,7 @@
 """Markdown report with inline [n] citations and a verification appendix."""
 from __future__ import annotations
 
-from ..schemas import Cards, TaxonomyNode, TaxonomyResult, VerifiedSurvey
+from ..schemas import Cards, FigureCollection, OverviewImage, TaxonomyNode, TaxonomyResult, VerifiedSurvey
 from ._common import flagged_claims, paragraphs
 
 _STATUS_LABEL = {
@@ -38,6 +38,8 @@ def render_markdown(
     taxonomy: TaxonomyResult,
     verified: VerifiedSurvey,
     evidences: list,
+    figures: FigureCollection | None = None,
+    overview: OverviewImage | None = None,
 ) -> str:
     cite_no = {e.evidence_id: i + 1 for i, e in enumerate(evidences)}
     verdict_by_claim = {v.claim_id: v for v in verified.verdicts}
@@ -46,6 +48,24 @@ def render_markdown(
     out: list[str] = [f"# {title}"]
     if subtitle:
         out.append(f"\n*{subtitle}*")
+
+    if overview and overview.image_path:
+        out.append("\n![Survey overview figure](" + overview.image_path + ")\n")
+        if overview.caption:
+            out.append(f"*{overview.caption}*")
+
+    selected_figures = [f for f in (figures.figures if figures else []) if f.selected and f.image_path]
+    if selected_figures:
+        out.append("\n## Selected Source Figures\n")
+        for index, figure in enumerate(selected_figures, start=1):
+            caption = _cell(figure.caption or "Selected source figure")
+            details = [f"source: {figure.source}", f"paper: {figure.paper_id}"]
+            if figure.page is not None:
+                details.append(f"p.{figure.page}")
+            if figure.section:
+                details.append(f"section: {figure.section}")
+            out.append(f"![Figure {index}: {caption}]({figure.image_path})\n")
+            out.append(f"*Figure {index}. {caption} ({'; '.join(details)}).*")
 
     out.append("\n## Verification summary\n")
     out.append(
