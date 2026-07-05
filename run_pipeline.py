@@ -35,6 +35,8 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Parse arXiv PDFs via MinerU into full-text evidence (slower; else abstract-only).",
     )
+    parser.add_argument("--judge", action="store_true", help="Run LLM-as-judge after report artifacts are produced.")
+    parser.add_argument("--no-judge", action="store_true", help="Disable automatic judge even when JUDGE_AUTO_EVAL=1.")
     return parser.parse_args()
 
 
@@ -56,6 +58,8 @@ def main() -> int:
     if args.stage == "all":
         paths = pipeline.run_all(topic, inject_false_claim=args.inject_false_claim)
         print(json.dumps(paths, indent=2, ensure_ascii=False))
+        if _should_run_judge(args) and not _run_judge_for_paths(paths, topic):
+            return 2
         print(f"\nOpen the report:  {paths['html']}")
         return 0
 
@@ -77,11 +81,37 @@ def main() -> int:
     elif args.stage == "render":
         paths = pipeline.run_render(topic)
         print(json.dumps(paths, indent=2, ensure_ascii=False))
+        if _should_run_judge(args) and not _run_judge_for_paths(paths, topic):
+            return 2
     return 0
 
 
 def _dump(model) -> None:
     print(json.dumps(model.model_dump(), indent=2, ensure_ascii=False))
+
+
+def _should_run_judge(args: argparse.Namespace) -> bool:
+    if args.no_judge:
+        return False
+    if args.judge:
+        return True
+    return os.getenv("JUDGE_AUTO_EVAL", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _run_judge_for_paths(paths: dict[str, str], topic: str) -> bool:
+    from pathlib import Path
+
+    from src.harness.judge_eval import JudgeError, evaluate_and_write_survey_artifacts
+
+    run_dir = Path(paths.get("markdown") or paths.get("html") or ".").parent
+    try:
+        result = evaluate_and_write_survey_artifacts(run_dir=run_dir, topic=topic)
+    except JudgeError as exc:
+        print(f"Judge evaluation failed: {exc}", file=sys.stderr)
+        return False
+    print(f"Judge report: {run_dir / 'judge_report.md'}")
+    print(json.dumps(result.get("judge", {}), indent=2, ensure_ascii=False))
+    return True
 
 
 if __name__ == "__main__":
