@@ -70,6 +70,20 @@ def _run_pipeline(run_id: str, payload: dict) -> None:
         _update(run_id, stage="taxonomy")
         taxonomy = pipeline.run_taxonomy(topic, cards=cards)
 
+        overview = None
+        _update(run_id, stage="overview")
+        try:
+            overview = pipeline.run_overview(topic, taxonomy=taxonomy, cards=cards)
+        except Exception as exc:
+            pipeline.logger.warning("Overview stage failed in web run; continuing: %s", exc)
+            _detail(run_id, "overview", f"failed: {exc}")
+        else:
+            if overview.image_path:
+                _detail(run_id, "overview", f"{overview.source} -> {overview.image_path}")
+            else:
+                reason = overview.reason or "no image produced"
+                _detail(run_id, "overview", f"{overview.source}: {reason}")
+
         _update(run_id, stage="write")
         draft = pipeline.run_write(topic, plan=plan, evidences=evidences, inject_false_claim=inject)
 
@@ -80,7 +94,7 @@ def _run_pipeline(run_id: str, payload: dict) -> None:
         _update(run_id, stage="render")
         paths = pipeline.run_render(
             topic, discovery=discovery, cards=cards, taxonomy=taxonomy,
-            verified=verified, evidences=evidences,
+            verified=verified, evidences=evidences, overview=overview,
         )
 
         _update(
