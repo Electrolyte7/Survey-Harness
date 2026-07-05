@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 
 from .agents.figures import FigureAgent
+from .agents.overview_image import OverviewImageAgent, insert_overview_image_block
 from .agents.polisher import PolisherAgent
 from .agents.planner import PlannerAgent
 from .agents.reader import ReaderAgent
@@ -16,6 +17,7 @@ from .schemas import (
     EvidenceLedger,
     FigureCollection,
     FinalSurvey,
+    OverviewImage,
     PaperCollection,
     PlanOutput,
     SurveyDraft,
@@ -46,6 +48,12 @@ class HarnessPipeline:
         self.writer = WriterAgent(llm=self.llm, logger=self.logger, use_llm=use_stage_llm)
         self.verifier = VerifierAgent(llm=self.llm, logger=self.logger, use_llm=use_stage_llm)
         self.polisher = PolisherAgent(logger=self.logger, output_dir=self.settings.output_dir)
+        self.overview_image_agent = OverviewImageAgent(
+            output_dir=self.settings.output_dir,
+            force_mock=force_mock,
+            settings=self.settings,
+            logger=self.logger,
+        )
 
     def _build_llm(self, force_mock: bool):
         if force_mock:
@@ -128,6 +136,46 @@ class HarnessPipeline:
         self.logger.info("Saved final outputs to final_survey.md and final_survey.json")
         return final
 
+    def run_overview(self, topic: str) -> OverviewImage:
+        self.logger.info("Starting overview stage for topic: %s", topic)
+        self._load_or_run_figures(topic)
+        papers = self._load_or_run_read(topic)[0]
+        synthesis = self._load_or_run_synthesis(topic)
+        report = self._load_or_run_verification(topic)
+        figures = self._load_figures_optional()
+        final = self._load_or_run_final(topic)
+        final_markdown_path = self.settings.output_dir / "final_survey.md"
+        final_markdown = final_markdown_path.read_text(encoding="utf-8")
+        overview = self.overview_image_agent.generate(
+            topic=topic,
+            final_markdown=final_markdown,
+            synthesis=synthesis,
+            papers=papers,
+            figures=figures,
+            verification_report=report,
+        )
+        if overview.image_path:
+            updated_markdown = insert_overview_image_block(final_markdown, overview)
+            final_markdown_path.write_text(updated_markdown, encoding="utf-8")
+            final = final.model_copy(
+                update={
+                    "markdown": updated_markdown,
+                    "artifacts": {
+                        **final.artifacts,
+                        "overview_image": "overview_image.json",
+                        "overview_prompt": overview.prompt_path or "",
+                        "overview_asset": overview.image_path,
+                    },
+                }
+            )
+            overview = overview.model_copy(update={"inserted": True})
+            write_json(self.settings.output_dir / "final_survey.json", final.model_dump())
+        else:
+            overview = overview.model_copy(update={"inserted": False})
+        write_json(self.settings.output_dir / "overview_image.json", overview.model_dump())
+        self.logger.info("Saved overview output to overview_image.json")
+        return overview
+
     def run_all(self, topic: str) -> FinalSurvey:
         self.run_plan(topic)
         self.run_read(topic)
@@ -135,7 +183,12 @@ class HarnessPipeline:
         self.run_figures(topic)
         self.run_write(topic)
         self.run_verify(topic)
-        return self.run_polish(topic)
+        final = self.run_polish(topic)
+        self.run_overview(topic)
+        final_path = self.settings.output_dir / "final_survey.json"
+        if final_path.exists():
+            return FinalSurvey.model_validate(read_json(final_path))
+        return final
 
     def _load_or_run_plan(self, topic: str) -> PlanOutput:
         path = self.settings.output_dir / "plan.json"
@@ -198,3 +251,14 @@ class HarnessPipeline:
             self.logger.info("Verification outputs missing; running verify stage.")
             return self.run_verify(topic)
         return VerificationReport.model_validate(read_json(report_path))
+
+    def _load_or_run_final(self, topic: str) -> FinalSurvey:
+        path = self.settings.output_dir / "final_survey.json"
+        markdown_path = self.settings.output_dir / "final_survey.md"
+        if not path.exists() or not markdown_path.exists():
+            self.logger.info("Final survey missing; running polish stage.")
+            return self.run_polish(topic)
+        final = FinalSurvey.model_validate(read_json(path))
+        if not final.markdown:
+            final = final.model_copy(update={"markdown": markdown_path.read_text(encoding="utf-8")})
+        return final

@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from src.harness.web.assets import media_type_for_path, resolve_figure_asset
+from src.harness.web.assets import media_type_for_path, resolve_image_asset
 from src.harness.web.jobs import job_manager
 from src.harness.web.render import render_html_document, render_survey_html
 
@@ -89,7 +89,7 @@ def get_job_asset(job_id: str, asset_path: str) -> FileResponse:
         raise HTTPException(status_code=404, detail="Job not found.")
     output_dir, _ = paths
     try:
-        asset = resolve_figure_asset(output_dir, asset_path)
+        asset = resolve_image_asset(output_dir, asset_path)
     except (FileNotFoundError, ValueError):
         raise HTTPException(status_code=404, detail="Asset not found.") from None
     return FileResponse(asset, media_type=media_type_for_path(asset))

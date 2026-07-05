@@ -19,6 +19,8 @@ survey_draft.md
 verification_report.json / survey_verified.md
   ↓
 final_survey.md
+  ↓
+overview_image.json / overview/
 ```
 
 ## Setup
@@ -51,11 +53,12 @@ Edit `.env` and fill in:
 - `INTERN_S2_API_KEY` or the backward-compatible `INTERN_API_KEY`
 - `MINERU_API_KEY` for MinerU precise API. The default lightweight Agent API can run without a token.
 - `SCIVERSE_API_TOKEN`
+- `OPENAI_API_KEY` for optional GPT Image 2 overview figure generation
 
 Do not commit `.env`. It is ignored by `.gitignore`.
 
 Real API keys are optional. The mock demo path does not depend on Intern-S2,
-Sciverse, or MinerU credentials.
+Sciverse, MinerU, or OpenAI credentials.
 
 Official Intern-S2 defaults:
 
@@ -64,6 +67,29 @@ INTERN_S2_API_BASE_URL=https://chat.intern-ai.org.cn/api/v1
 INTERN_S2_MODEL=intern-s2-preview
 INTERN_S2_THINKING_MODE=true
 ```
+
+Optional GPT Image 2 overview settings:
+
+```dotenv
+OPENAI_API_KEY=your_openai_api_key
+# OPENAI_IMAGE_API_KEY is also accepted as a backward-compatible alias.
+# OPENAI_IMAGE_API_BASE_URL can point to an OpenAI-compatible image API gateway.
+OPENAI_IMAGE_MODEL=gpt-image-2
+OPENAI_IMAGE_SIZE=1536x1024
+OPENAI_IMAGE_QUALITY=medium
+OPENAI_IMAGE_RESPONSE_FORMAT=b64_json
+OPENAI_IMAGE_TIMEOUT=120
+# OPENAI_IMAGE_TIMEOUT_SECONDS is also accepted as an alias.
+# Optional style reference image. Store local examples under inputs/overview_style/.
+# OPENAI_IMAGE_STYLE_REFERENCE=inputs/overview_style/style_reference.png
+ENABLE_OVERVIEW_IMAGE=true
+```
+
+`gpt-image-2` access may require OpenAI API organization verification or model
+permission. If the account lacks access, quota, or verification, the overview
+stage records `source="failed"` or `source="skipped"` in `overview_image.json`
+and the text survey still completes. `OPENAI_IMAGE_QUALITY=low` can be used for
+fast demos; `medium` or `high` is better for final presentation images.
 
 ## Supported Stages
 
@@ -74,7 +100,8 @@ INTERN_S2_THINKING_MODE=true
 - `write`: generate a Markdown survey draft
 - `verify`: check citations, evidence ids, and weak support
 - `polish`: produce final Markdown with tables and selected figures
-- `all`: run `plan → read → synthesize → figures → write → verify → polish`
+- `overview`: generate or mock a survey-level visual overview figure
+- `all`: run `plan → read → synthesize → figures → write → verify → polish → overview`
 
 ## Run Mock Pipeline
 
@@ -86,6 +113,7 @@ python run_pipeline.py --topic "World Models" --stage figures --mock
 python run_pipeline.py --topic "World Models" --stage write --mock
 python run_pipeline.py --topic "World Models" --stage verify --mock
 python run_pipeline.py --topic "World Models" --stage polish --mock
+python run_pipeline.py --topic "World Models" --stage overview --mock
 python run_pipeline.py --topic "World Models" --stage all --mock
 ```
 
@@ -121,9 +149,9 @@ pip install -r requirements-pdf.txt
 ```
 
 Markdown downloads contain `final_survey.md` only. If the survey includes
-figures, the Markdown image paths expect a sibling `figures/` directory from the
-same output folder. The Web UI serves those images directly; a bundled zip
-download can be added later.
+figures, the Markdown image paths expect sibling `figures/` and optional
+`overview/` directories from the same output folder. The Web UI serves those
+images directly; a bundled zip download can be added later.
 
 ## Run Plan Pipeline With Optional Live Backend
 
@@ -173,6 +201,22 @@ best-effort live quality improvements:
 - Stage 7 `polish` inserts only selected figures with readable captions and
   source paper labels. Missing or malformed `figures.json` never blocks final
   Markdown generation.
+- Stage 8 `overview` creates a survey-level visual abstract at the beginning of
+  the final Markdown. This is distinct from MinerU paper figures: MinerU images
+  are evidence figures extracted from source PDFs, while the GPT Image 2
+  overview is an AI-generated conceptual diagram based on the generated
+  synthesis. Mock mode writes a clearly labeled demo SVG overview and never
+  calls OpenAI. Live mode writes a PNG from GPT Image 2 when enabled and
+  authorized; missing keys, permission/organization-verification failures, or
+  API errors are recorded without blocking the final survey. If
+`OPENAI_IMAGE_STYLE_REFERENCE` points to a local PNG/JPG/WebP image, the
+overview stage uses it only as a visual style reference through the Image API
+edit endpoint; it must not be a source-paper figure, and the prompt instructs
+the model not to copy text, logos, objects, or factual content from it.
+Some OpenAI-compatible image gateways return hosted image URLs instead of
+base64 image bytes; set `OPENAI_IMAGE_RESPONSE_FORMAT=url` for that mode. The
+pipeline will download the returned image URL and still save
+`overview/overview.png` locally.
 - Mock mode never depends on real API keys:
 
 ```bash
@@ -248,6 +292,8 @@ Live smoke checks verified during development:
 - `outputs/survey_verified.md`
 - `outputs/final_survey.md`
 - `outputs/final_survey.json`
+- `outputs/overview_image.json`
+- `outputs/overview/overview.png` for live GPT Image 2 output, or `outputs/overview/overview.svg` for mock demo output
 - `logs/run.log`
 
 `outputs/` and `logs/` are runtime artifacts and should not be committed for new changes.

@@ -43,6 +43,10 @@ class FakePipeline:
         self.calls.append(f"polish:{topic}")
         return FakeModel("final")
 
+    def run_overview(self, topic: str):
+        self.calls.append(f"overview:{topic}")
+        return FakeModel("overview")
+
 
 def test_all_stage_prints_progress_and_runs_in_order(capsys) -> None:
     pipeline = FakePipeline()
@@ -58,10 +62,11 @@ def test_all_stage_prints_progress_and_runs_in_order(capsys) -> None:
         "write:World Models",
         "verify:World Models",
         "polish:World Models",
+        "overview:World Models",
     ]
     err = capsys.readouterr().err
-    assert "[1/7] plan..." in err
-    assert "[7/7] polish done" in err
+    assert "[1/8] plan..." in err
+    assert "[8/8] overview done" in err
 
 
 def test_single_stage_prints_progress(capsys) -> None:

@@ -50,3 +50,22 @@ def test_load_settings_uses_explicit_dotenv_path(monkeypatch) -> None:
     config.load_settings()
 
     assert seen["dotenv_path"] == Path(".env")
+
+
+def test_openai_image_env_aliases_are_supported(monkeypatch) -> None:
+    monkeypatch.setenv("OPENAI_IMAGE_API_KEY", "sk-test")
+    monkeypatch.setenv("OPENAI_IMAGE_API_BASE_URL", "https://example.test/v1")
+    monkeypatch.setenv("OPENAI_IMAGE_MODEL", "gpt-image-2")
+    monkeypatch.setenv("OPENAI_IMAGE_TIMEOUT_SECONDS", "33")
+    monkeypatch.setenv("OPENAI_IMAGE_RESPONSE_FORMAT", "url")
+    monkeypatch.setenv("OPENAI_IMAGE_STYLE_REFERENCE", "inputs/overview_style/style.png")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_IMAGE_TIMEOUT", "")
+
+    settings = config.load_settings()
+
+    assert settings.openai_api_key == "sk-test"
+    assert settings.openai_image_api_base_url == "https://example.test/v1"
+    assert settings.openai_image_timeout == 33
+    assert settings.openai_image_response_format == "url"
+    assert settings.openai_image_style_reference == Path("inputs/overview_style/style.png")

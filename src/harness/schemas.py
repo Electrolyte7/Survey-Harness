@@ -68,6 +68,21 @@ class FigureCollection(BaseModel):
     figures: list[FigureItem] = Field(default_factory=list)
 
 
+class OverviewImage(BaseModel):
+    topic: str
+    image_path: str | None = None
+    prompt_path: str | None = None
+    model: str = ""
+    size: str = ""
+    quality: str = ""
+    source: str = "none"
+    inserted: bool = False
+    caption: str = ""
+    reason: str = ""
+    error: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
 class TaxonomyCategory(BaseModel):
     name: str
     description: str

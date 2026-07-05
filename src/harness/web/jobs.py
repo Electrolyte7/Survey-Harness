@@ -11,7 +11,7 @@ from uuid import uuid4
 from src.harness.config import load_settings
 from src.harness.pipeline import HarnessPipeline
 
-STAGE_ORDER = ["plan", "read", "synthesize", "figures", "write", "verify", "polish"]
+STAGE_ORDER = ["plan", "read", "synthesize", "figures", "write", "verify", "polish", "overview"]
 StageStatus = Literal["pending", "running", "done", "failed"]
 JobStatus = Literal["queued", "running", "done", "failed"]
 
@@ -99,7 +99,11 @@ class JobManager:
             for stage in STAGE_ORDER:
                 current_stage = stage
                 self._set_stage_status(job_id, stage, "running")
-                self._run_stage(pipeline, record.topic, stage)
+                try:
+                    self._run_stage(pipeline, record.topic, stage)
+                except Exception:
+                    if stage != "overview":
+                        raise
                 self._set_stage_status(job_id, stage, "done")
             self._set_job_status(job_id, "done", current_stage=None, error=None)
         except Exception as exc:  # pragma: no cover - exercised by API smoke paths
@@ -120,6 +124,8 @@ class JobManager:
             pipeline.run_verify(topic)
         elif stage == "polish":
             pipeline.run_polish(topic)
+        elif stage == "overview":
+            pipeline.run_overview(topic)
         else:  # pragma: no cover - guarded by STAGE_ORDER
             raise ValueError(f"Unsupported stage: {stage}")
 

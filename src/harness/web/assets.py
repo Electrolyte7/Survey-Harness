@@ -15,16 +15,18 @@ SVG_DANGEROUS_RE = re.compile(
     r"<\s*script\b|<\s*foreignObject\b|\son[a-z]+\s*=|javascript\s*:|data\s*:\s*text/html",
     re.IGNORECASE,
 )
+ALLOWED_ASSET_DIRS = {"figures", "overview"}
 
 
-def resolve_figure_asset(output_dir: Path, asset_path: str) -> Path:
-    normalized = normalize_figure_asset_path(asset_path)
-    root = (Path(output_dir) / "figures").resolve()
+def resolve_image_asset(output_dir: Path, asset_path: str) -> Path:
+    normalized = normalize_image_asset_path(asset_path)
+    parts = PurePosixPath(normalized).parts
+    root = (Path(output_dir) / parts[0]).resolve()
     candidate = (Path(output_dir) / Path(*PurePosixPath(normalized).parts)).resolve()
     try:
         candidate.relative_to(root)
     except ValueError as exc:
-        raise ValueError("Asset path escapes figures directory.") from exc
+        raise ValueError("Asset path escapes allowed image asset directory.") from exc
     if not candidate.exists() or not candidate.is_file():
         raise FileNotFoundError(normalized)
     if candidate.suffix.casefold() == ".svg" and not is_safe_svg(candidate):
@@ -32,7 +34,7 @@ def resolve_figure_asset(output_dir: Path, asset_path: str) -> Path:
     return candidate
 
 
-def normalize_figure_asset_path(asset_path: str) -> str:
+def normalize_image_asset_path(asset_path: str) -> str:
     if not asset_path or "\x00" in asset_path or "\\" in asset_path:
         raise ValueError("Invalid asset path.")
     stripped = unquote(asset_path.strip())
@@ -44,14 +46,22 @@ def normalize_figure_asset_path(asset_path: str) -> str:
         raise ValueError("Absolute asset paths are not allowed.")
     if any(part in {"", ".", ".."} for part in pure.parts):
         raise ValueError("Path traversal is not allowed.")
-    if len(pure.parts) < 2 or pure.parts[0] != "figures":
-        raise ValueError("Only figures assets are allowed.")
+    if len(pure.parts) < 2 or pure.parts[0] not in ALLOWED_ASSET_DIRS:
+        raise ValueError("Only figures and overview image assets are allowed.")
     if any(part.casefold() in {".env", "logs"} for part in pure.parts):
         raise ValueError("Forbidden asset path.")
     suffix = pure.suffix.casefold()
     if suffix not in ALLOWED_IMAGE_MEDIA_TYPES:
         raise ValueError("Unsupported image extension.")
     return pure.as_posix()
+
+
+def resolve_figure_asset(output_dir: Path, asset_path: str) -> Path:
+    return resolve_image_asset(output_dir, asset_path)
+
+
+def normalize_figure_asset_path(asset_path: str) -> str:
+    return normalize_image_asset_path(asset_path)
 
 
 def media_type_for_path(path: Path) -> str:

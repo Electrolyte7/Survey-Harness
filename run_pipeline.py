@@ -6,8 +6,8 @@ import sys
 
 from src.harness.pipeline import HarnessPipeline
 
-STAGES = {"plan", "read", "synthesize", "figures", "write", "verify", "polish", "all"}
-STAGE_ORDER = ["plan", "read", "synthesize", "figures", "write", "verify", "polish"]
+STAGES = {"plan", "read", "synthesize", "figures", "write", "verify", "polish", "overview", "all"}
+STAGE_ORDER = ["plan", "read", "synthesize", "figures", "write", "verify", "polish", "overview"]
 
 
 def parse_args() -> argparse.Namespace:
@@ -42,12 +42,22 @@ def main() -> int:
 def _run_stage(pipeline: HarnessPipeline, topic: str, stage: str):
     if stage == "all":
         result = None
+        final_result = None
         total = len(STAGE_ORDER)
         for index, stage_name in enumerate(STAGE_ORDER, start=1):
             _print_progress(index, total, stage_name, "start")
             result = _run_single_stage(pipeline, topic, stage_name)
+            if stage_name == "polish":
+                final_result = result
+            if stage_name == "overview" and final_result is not None and hasattr(pipeline, "settings"):
+                final_path = pipeline.settings.output_dir / "final_survey.json"
+                if final_path.exists():
+                    from src.harness.schemas import FinalSurvey
+                    from src.harness.utils.io import read_json
+
+                    final_result = FinalSurvey.model_validate(read_json(final_path))
             _print_progress(index, total, stage_name, "done")
-        return result
+        return final_result or result
 
     _print_progress(1, 1, stage, "start")
     result = _run_single_stage(pipeline, topic, stage)
@@ -71,6 +81,8 @@ def _run_single_stage(pipeline: HarnessPipeline, topic: str, stage: str):
         return pipeline.run_verify(topic=topic)
     if stage == "polish":
         return pipeline.run_polish(topic=topic)
+    if stage == "overview":
+        return pipeline.run_overview(topic=topic)
     raise ValueError(f"Unsupported stage: {stage}")
 
 
@@ -88,6 +100,7 @@ def _output_summary(stage: str) -> str:
         "write": ["outputs/survey_draft.md", "outputs/survey_draft.json"],
         "verify": ["outputs/verification_report.json", "outputs/survey_verified.md"],
         "polish": ["outputs/final_survey.md", "outputs/final_survey.json"],
+        "overview": ["outputs/overview_image.json", "outputs/overview/overview.png or outputs/overview/overview.svg"],
         "all": [
             "outputs/plan.json",
             "outputs/papers.json",
@@ -101,6 +114,8 @@ def _output_summary(stage: str) -> str:
             "outputs/survey_verified.md",
             "outputs/final_survey.md",
             "outputs/final_survey.json",
+            "outputs/overview_image.json",
+            "outputs/overview/overview.png or outputs/overview/overview.svg",
         ],
     }[stage]
     return "Wrote:\n" + "\n".join(f"- {path}" for path in outputs)

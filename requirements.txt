@@ -1,6 +1,7 @@
 fastapi
 jinja2
 markdown
+openai
 python-dotenv
 pydantic
 requests

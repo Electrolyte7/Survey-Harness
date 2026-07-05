@@ -17,6 +17,7 @@ def _register_job(tmp_path: Path, job_id: str = "assettest") -> Path:
     output_dir = tmp_path / "outputs" / "web" / job_id
     log_dir = tmp_path / "logs" / "web" / job_id
     (output_dir / "figures").mkdir(parents=True)
+    (output_dir / "overview").mkdir(parents=True)
     log_dir.mkdir(parents=True)
     record = JobRecord(
         job_id=job_id,
@@ -51,6 +52,21 @@ def test_asset_route_returns_job_figure_file(tmp_path: Path) -> None:
     assert response.content == PNG_BYTES
 
 
+def test_asset_route_returns_job_overview_file(tmp_path: Path) -> None:
+    job_id = "assetoverview"
+    output_dir = _register_job(tmp_path, job_id)
+    (output_dir / "overview" / "overview.png").write_bytes(PNG_BYTES)
+
+    try:
+        response = TestClient(app).get(f"/api/jobs/{job_id}/assets/overview/overview.png")
+    finally:
+        _remove_job(job_id)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/png")
+    assert response.content == PNG_BYTES
+
+
 def test_asset_route_rejects_path_traversal(tmp_path: Path) -> None:
     job_id = "assettraverse"
     _register_job(tmp_path, job_id)
@@ -77,6 +93,20 @@ def test_asset_route_rejects_missing_and_non_image_files(tmp_path: Path) -> None
 
     assert missing.status_code == 404
     assert non_image.status_code == 404
+
+
+def test_asset_route_rejects_non_allowed_directory(tmp_path: Path) -> None:
+    job_id = "assetdir"
+    output_dir = _register_job(tmp_path, job_id)
+    (output_dir / "private").mkdir()
+    (output_dir / "private" / "demo.png").write_bytes(PNG_BYTES)
+
+    try:
+        response = TestClient(app).get(f"/api/jobs/{job_id}/assets/private/demo.png")
+    finally:
+        _remove_job(job_id)
+
+    assert response.status_code == 404
 
 
 def test_asset_route_rejects_unsafe_svg(tmp_path: Path) -> None:

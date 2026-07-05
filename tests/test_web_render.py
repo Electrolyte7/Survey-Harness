@@ -117,6 +117,16 @@ def test_asset_base_url_rewrites_safe_image_src() -> None:
     assert 'src="/api/jobs/job-1/assets/figures/demo.png"' in rendered
 
 
+def test_asset_base_url_rewrites_overview_image_src() -> None:
+    rendered = render_survey_html(
+        "# World Models\n\n![Survey overview visual abstract](overview/overview.png)",
+        _papers_payload(),
+        asset_base_url="/api/jobs/job-1/assets/",
+    )
+
+    assert 'src="/api/jobs/job-1/assets/overview/overview.png"' in rendered
+
+
 def test_dangerous_image_paths_are_removed() -> None:
     rendered = render_survey_html(
         "## Representative Methods\n"
@@ -124,6 +134,7 @@ def test_dangerous_image_paths_are_removed() -> None:
         "![bad2](https://evil.example/x.png)\n\n"
         "![bad3](javascript:alert(1))\n\n"
         "![bad4](figures/..%2fsecret.png)\n\n"
+        "![bad5](data:image/png;base64,AAAA)\n\n"
         "![good](figures/good.png)",
         _papers_payload(),
         asset_base_url="/api/jobs/job-1/assets/",
@@ -133,6 +144,7 @@ def test_dangerous_image_paths_are_removed() -> None:
     assert "evil.example" not in rendered
     assert "javascript:" not in rendered
     assert "..%2fsecret" not in rendered
+    assert "data:image" not in rendered
     assert 'src="/api/jobs/job-1/assets/figures/good.png"' in rendered
 
 
